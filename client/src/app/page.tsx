@@ -13,7 +13,7 @@ export default function KosPage() {
   return (
     <>
       <Navbar />
-      <main className="mx-auto w-full max-w-[1280px] overflow-x-hidden px-4 pt-24 pb-16 sm:px-6">
+      <main className="mx-auto w-full max-w-[1280px] overflow-x-clip px-4 pt-24 pb-16 sm:px-6">
         <KosExplorer />
       </main>
       <Footer />

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { KosItem, KosReview } from "@kost-finder/shared";
 import Stars from "./Stars";
 
@@ -31,10 +32,17 @@ export default function KosDetailPanel({
   onClose?: () => void;
 }) {
   const wa = item.whatsappLink;
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
+    }
+  }, [item.id]);
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="border-b border-black/5 p-5">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
+      <div className="shrink-0 border-b border-black/5 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-lg font-bold leading-tight text-[var(--color-custom-dark-blue)]">
@@ -106,7 +114,7 @@ export default function KosDetailPanel({
         </div>
       </div>
 
-      <div className="flex-1 space-y-6 overflow-y-auto p-5">
+      <div ref={bodyRef} className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5">
         <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <Row label="Alamat" value={item.address} />

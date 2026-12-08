@@ -68,6 +68,7 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
   const [reviewCache, setReviewCache] = useState<Record<string, KosReview[] | null>>({});
   const [loadingReviews, setLoadingReviews] = useState(false);
   const eventSourceRef = useRef<EventSource | null>(null);
+  const detailCardRef = useRef<HTMLDivElement | null>(null);
   const isDemo = demo;
 
   const {
@@ -455,9 +456,19 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
   const selectItem = useCallback((id: string) => {
     setSelectedId(id);
     if (typeof window !== "undefined" && window.innerWidth >= 1024) {
-      document
-        .getElementById("kos-detail-panel")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      window.requestAnimationFrame(() => {
+        const panel = detailCardRef.current;
+        if (!panel) return;
+        const rect = panel.getBoundingClientRect();
+        const navClearance = 80; // 56px fixed navbar + 24px breathing room
+        const isFullyVisibleBelowNavbar =
+          rect.top >= navClearance - 4 && rect.bottom <= window.innerHeight;
+        if (!isFullyVisibleBelowNavbar) {
+          document
+            .getElementById("kos-detail-panel")
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
     }
   }, []);
 
@@ -629,8 +640,11 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
             )}
           </ul>
 
-          <aside className="hidden lg:block" id="kos-detail-panel">
-            <div className="sticky top-24 max-h-[calc(100vh-8rem)] overflow-hidden rounded-2xl border border-black/5 bg-white shadow-sm">
+          <aside className="hidden scroll-mt-20 lg:block" id="kos-detail-panel">
+            <div
+              ref={detailCardRef}
+              className="sticky top-20 flex max-h-[calc(100vh-6.5rem)] flex-col overflow-hidden rounded-2xl border border-black/5 bg-white shadow-sm"
+            >
               {selected ? (
                 <KosDetailPanel
                   item={selected}
@@ -662,7 +676,7 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
             onClick={() => setSelectedId(null)}
             className="absolute inset-0 bg-black/40"
           />
-          <div className="absolute inset-x-0 bottom-0 top-16 overflow-hidden rounded-t-3xl bg-[var(--color-custom-bg)] shadow-2xl">
+          <div className="absolute inset-x-0 bottom-0 top-16 flex flex-col overflow-hidden rounded-t-3xl bg-[var(--color-custom-bg)] shadow-2xl">
             <KosDetailPanel
               item={selected}
               reviews={reviewCache[selected.id] ?? null}
