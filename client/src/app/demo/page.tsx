@@ -1,0 +1,21 @@
+import type { Metadata } from "next";
+import Navbar from "@/components/Navbar";
+import Footer from "@/components/Footer";
+import KosExplorer from "@/components/kos/KosExplorer";
+
+export const metadata: Metadata = {
+  title: "Kos Finder — preview tampilan (demo)",
+  description: "Preview UI Kos Finder memakai data contoh statis.",
+};
+
+export default function KosDemoPage() {
+  return (
+    <>
+      <Navbar />
+      <main className="mx-auto w-full max-w-[1280px] overflow-x-hidden px-4 pt-24 pb-16 sm:px-6">
+        <KosExplorer demo />
+      </main>
+      <Footer />
+    </>
+  );
+}

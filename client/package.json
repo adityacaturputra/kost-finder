@@ -1,0 +1,38 @@
+{
+  "name": "kost-finder-client",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kost Finder Next.js web client",
+  "scripts": {
+    "predev": "pnpm -C .. --filter @kost-finder/shared build",
+    "dev": "next dev",
+    "prebuild": "pnpm -C .. --filter @kost-finder/shared build",
+    "build": "next build",
+    "start": "next start",
+    "prelint": "pnpm -C .. --filter @kost-finder/shared build",
+    "lint": "eslint",
+    "pretypecheck": "pnpm -C .. --filter @kost-finder/shared build",
+    "typecheck": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@kost-finder/shared": "workspace:*",
+    "@tailwindcss/typography": "^0.5.20",
+    "dotenv": "^16.4.5",
+    "next": "16.2.9",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.2.9",
+    "tailwindcss": "^4",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=24.x"
+  }
+}

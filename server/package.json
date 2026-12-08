@@ -1,0 +1,38 @@
+{
+  "name": "kost-finder-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kost Finder backend server with Puppeteer scraping and SSE streaming",
+  "main": "dist/index.js",
+  "scripts": {
+    "predev": "pnpm -C .. --filter @kost-finder/shared build",
+    "dev": "tsx watch --include ../shared/src src/index.ts",
+    "prebuild": "pnpm -C .. --filter @kost-finder/shared build",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "prelint": "pnpm -C .. --filter @kost-finder/shared build",
+    "lint": "tsc -p tsconfig.build.json --noEmit",
+    "pretypecheck": "pnpm -C .. --filter @kost-finder/shared build",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@kost-finder/shared": "workspace:*",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.0",
+    "helmet": "^7.1.0",
+    "kos-finder": "workspace:*",
+    "puppeteer-core": "^24.43.1"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=24.x"
+  }
+}

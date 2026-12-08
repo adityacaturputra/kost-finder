@@ -1,0 +1,25 @@
+# Dependencies & build caches
+node_modules/
+**/node_modules/
+**/.next/
+**/dist/
+coverage/
+*.tsbuildinfo
+
+# Client source tidak dibutuhkan oleh image server (hanya client/package.json)
+client/src/
+client/public/
+client/next.config.ts
+client/tsconfig.json
+client/eslint.config.mjs
+client/postcss.config.mjs
+
+# Local data, env, git, and IDE files
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+tools/kos-finder/out/
+.DS_Store
+*.log

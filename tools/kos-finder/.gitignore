@@ -1,0 +1,6 @@
+# dependency tool CLI
+node_modules/
+
+# log & output sementara
+*.log
+out/*.json

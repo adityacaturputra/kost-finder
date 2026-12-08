@@ -1,0 +1,114 @@
+"use client";
+
+export type SortKey = "distance" | "rating" | "reviews";
+
+export default function ResultToolbar({
+  count,
+  text,
+  setText,
+  sort,
+  setSort,
+  onlyWhatsApp,
+  setOnlyWhatsApp,
+  onlyPhone,
+  setOnlyPhone,
+  minRating,
+  setMinRating,
+  onExport,
+  exportDisabled,
+}: {
+  count: number;
+  text: string;
+  setText: (value: string) => void;
+  sort: SortKey;
+  setSort: (value: SortKey) => void;
+  onlyWhatsApp: boolean;
+  setOnlyWhatsApp: (value: boolean) => void;
+  onlyPhone: boolean;
+  setOnlyPhone: (value: boolean) => void;
+  minRating: number;
+  setMinRating: (value: number) => void;
+  onExport: (format: "md" | "json") => void;
+  exportDisabled: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-black/5 bg-white p-3 shadow-sm">
+      <input
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        placeholder="Cari nama / alamat…"
+        className="min-w-[140px] flex-1 rounded-lg border border-black/10 px-3 py-1.5 text-xs text-[var(--color-custom-dark-blue)] outline-none focus:border-[var(--color-custom-blue)]"
+      />
+
+      <select
+        value={sort}
+        onChange={(event) => setSort(event.target.value as SortKey)}
+        className="rounded-lg border border-black/10 px-2 py-1.5 text-xs font-semibold text-[var(--color-custom-dark-blue)] outline-none focus:border-[var(--color-custom-blue)]"
+        aria-label="Urutkan"
+      >
+        <option value="distance">Terdekat</option>
+        <option value="rating">Rating tertinggi</option>
+        <option value="reviews">Ulasan terbanyak</option>
+      </select>
+
+      <select
+        value={minRating}
+        onChange={(event) => setMinRating(Number(event.target.value))}
+        className="rounded-lg border border-black/10 px-2 py-1.5 text-xs font-semibold text-[var(--color-custom-dark-blue)] outline-none focus:border-[var(--color-custom-blue)]"
+        aria-label="Rating minimum"
+      >
+        <option value={0}>Semua rating</option>
+        <option value={4}>≥ 4,0</option>
+        <option value={4.5}>≥ 4,5</option>
+      </select>
+
+      <button
+        type="button"
+        onClick={() => setOnlyWhatsApp(!onlyWhatsApp)}
+        aria-pressed={onlyWhatsApp}
+        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+          onlyWhatsApp
+            ? "border-[#25d366] bg-[#25d366]/15 text-[#127a3b]"
+            : "border-black/10 text-[var(--color-custom-dark-blue)]/70"
+        }`}
+      >
+        Ada WhatsApp
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setOnlyPhone(!onlyPhone)}
+        aria-pressed={onlyPhone}
+        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+          onlyPhone
+            ? "border-[var(--color-custom-blue)] bg-[var(--color-custom-blue)]/15 text-[var(--color-custom-blue)]"
+            : "border-black/10 text-[var(--color-custom-dark-blue)]/70"
+        }`}
+      >
+        Ada telepon
+      </button>
+
+      <div className="ml-auto flex items-center gap-2 border-black/10 sm:border-l sm:pl-3">
+        <span className="whitespace-nowrap px-1 text-xs font-bold text-[var(--color-custom-dark-blue)]/60">
+          {count} hasil
+        </span>
+        <button
+          type="button"
+          onClick={() => onExport("md")}
+          disabled={exportDisabled}
+          className="whitespace-nowrap rounded-lg bg-[var(--color-custom-dark-blue)] px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-[var(--color-custom-blue)] disabled:opacity-40"
+        >
+          Export .md
+        </button>
+        <button
+          type="button"
+          onClick={() => onExport("json")}
+          disabled={exportDisabled}
+          className="whitespace-nowrap rounded-lg border border-black/10 px-2.5 py-1.5 text-xs font-bold text-[var(--color-custom-dark-blue)] transition hover:bg-black/5 disabled:opacity-40"
+        >
+          JSON
+        </button>
+      </div>
+    </div>
+  );
+}

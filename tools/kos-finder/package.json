@@ -1,0 +1,27 @@
+{
+  "name": "kos-finder",
+  "version": "1.0.0",
+  "description": "Cari kosan di sekitar XL Smart Tower Jakarta via Google Maps",
+  "main": "find-kos.mjs",
+  "exports": {
+    "./pipeline": "./lib/pipeline.mjs",
+    "./scraper": "./lib/scraper.mjs",
+    "./markdown": "./lib/markdown.mjs",
+    "./constants": "./lib/constants.mjs",
+    "./geo": "./lib/geo.mjs",
+    "./extract": "./lib/extract.mjs",
+    "./geocode": "./lib/geocode.mjs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "find": "node find-kos.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "private": "true",
+  "dependencies": {
+    "puppeteer-core": "^24.43.1"
+  }
+}

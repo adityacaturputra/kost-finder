@@ -1,0 +1,33 @@
+{
+  "name": "kost-finder-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@10.33.0",
+  "description": "Cari kosan di sekitar lokasi pilihan, lewat web (client + server SSE) dan CLI.",
+  "scripts": {
+    "dev": "pnpm --filter kost-finder-client --filter kost-finder-server -r --parallel dev",
+    "dev:client": "pnpm --filter kost-finder-client dev",
+    "dev:server": "pnpm --filter kost-finder-server dev",
+    "build": "pnpm --filter @kost-finder/shared build && pnpm --filter kost-finder-client --filter kost-finder-server -r build",
+    "build:shared": "pnpm --filter @kost-finder/shared build",
+    "build:client": "pnpm --filter @kost-finder/shared build && pnpm --filter kost-finder-client build",
+    "build:server": "pnpm --filter @kost-finder/shared build && pnpm --filter kost-finder-server build",
+    "start:client": "pnpm --filter kost-finder-client start",
+    "start:server": "pnpm --filter kost-finder-server start",
+    "lint": "pnpm --filter @kost-finder/shared build && pnpm --filter kost-finder-client --filter kost-finder-server -r lint",
+    "typecheck": "pnpm --filter @kost-finder/shared typecheck && pnpm --filter kost-finder-server typecheck && pnpm --filter kost-finder-client typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:unit": "vitest run shared/src server/src --exclude '**/*.integration.test.ts'",
+    "test:integration": "vitest run server/src/**/*.integration.test.ts",
+    "find": "pnpm --filter kos-finder run find"
+  },
+  "devDependencies": {
+    "@types/supertest": "^6.0.3",
+    "supertest": "^7.1.4",
+    "vitest": "^3.2.4"
+  },
+  "engines": {
+    "node": ">=24.x"
+  }
+}
