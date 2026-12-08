@@ -23,3 +23,9 @@ next-env.d.ts
 *.pem
 .DS_Store
 *.log
+
+# IDE / tool configs
+.claude/
+
+# Temporary scratch scripts, plans, experimental data, and session handovers
+/.tmp/
