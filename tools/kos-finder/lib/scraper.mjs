@@ -46,19 +46,31 @@ export async function resolveChromePath(explicitPath) {
   );
 }
 
+function isLowMemoryMode() {
+  return (
+    process.env.CHROME_LOW_MEMORY === "1" ||
+    process.env.CHROME_LOW_MEMORY === "true"
+  );
+}
+
+const BLOCKED_RESOURCE_TYPES = new Set(["image", "media", "font"]);
+const BLOCKED_URL_RE =
+  /(\/maps\/vt\?|khms\d*\.google|lh\d\.googleusercontent\.com|streetviewpixels-pa\.googleapis\.com|ggpht\.com)/i;
+
 /** Buka browser headless. */
 export async function openBrowser({ chromePath, headless = true } = {}) {
   const executablePath = await resolveChromePath(chromePath);
   const noSandbox =
     process.env.CHROME_NO_SANDBOX === "1" ||
     process.env.CHROME_NO_SANDBOX === "true";
+  const lowMemory = isLowMemoryMode();
 
   const args = [
     "--lang=id-ID",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-blink-features=AutomationControlled",
-    "--window-size=1440,900",
+    lowMemory ? "--window-size=1024,768" : "--window-size=1440,900",
   ];
 
   if (noSandbox) {
@@ -67,6 +79,22 @@ export async function openBrowser({ chromePath, headless = true } = {}) {
       "--disable-setuid-sandbox",
       "--disable-dev-shm-usage",
       "--disable-gpu",
+    );
+  }
+
+  if (lowMemory) {
+    args.push(
+      "--disable-accelerated-2d-canvas",
+      "--disable-extensions",
+      "--disable-background-networking",
+      "--disable-background-timer-throttling",
+      "--disable-renderer-backgrounding",
+      "--disable-sync",
+      "--metrics-recording-only",
+      "--mute-audio",
+      "--no-zygote",
+      "--renderer-process-limit=1",
+      "--js-flags=--max-old-space-size=256",
     );
   }
 
@@ -79,12 +107,30 @@ export async function openBrowser({ chromePath, headless = true } = {}) {
 
 /** Buat tab baru dengan konfigurasi standar. */
 export async function createPage(browser) {
+  const lowMemory = isLowMemoryMode();
   const page = await browser.newPage();
-  await page.setViewport({ width: 1440, height: 900 });
+  await page.setViewport(
+    lowMemory ? { width: 1024, height: 768 } : { width: 1440, height: 900 },
+  );
   await page.setUserAgent(UA);
   await page.setExtraHTTPHeaders({
     "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
   });
+
+  if (lowMemory) {
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      if (
+        BLOCKED_RESOURCE_TYPES.has(req.resourceType()) ||
+        BLOCKED_URL_RE.test(req.url())
+      ) {
+        req.abort().catch(() => {});
+        return;
+      }
+      req.continue().catch(() => {});
+    });
+  }
+
   return page;
 }
 

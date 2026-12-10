@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: kost-finder-server
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CHROME_NO_SANDBOX
+        value: "1"
+      - key: CHROME_LOW_MEMORY
+        value: "1"
+      - key: IDLE_BROWSER_TIMEOUT_MS
+        value: "90000"
+      - key: MAX_CONCURRENT_JOBS
+        value: "1"
+      - key: MAX_QUEUED_JOBS
+        value: "3"
+      - key: ENRICH_CONCURRENCY
+        value: "1"
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=200
+      - key: FRONTEND_ORIGINS
+        sync: false

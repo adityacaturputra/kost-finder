@@ -9,7 +9,7 @@ import {
   type KosItem,
   type KosOrigin,
 } from "@kost-finder/shared";
-import { getBrowser } from "../lib/browser.js";
+import { acquireBrowser, releaseBrowser } from "../lib/browser.js";
 import {
   createPage,
   geocodePlace,
@@ -38,23 +38,27 @@ export interface KosScraperService {
 export function createDefaultScraperService(): KosScraperService {
   return {
     async geocode(query: string) {
-      const browser = await getBrowser();
-      const page = await createPage(browser);
+      const browser = await acquireBrowser();
+      let page: Awaited<ReturnType<typeof createPage>> | null = null;
       try {
+        page = await createPage(browser);
         return await geocodePlace(page, query);
       } finally {
-        await page.close().catch(() => {});
+        await page?.close().catch(() => {});
+        releaseBrowser();
       }
     },
     async detail(url: string, limit: number) {
-      const browser = await getBrowser();
-      const page = await createPage(browser);
+      const browser = await acquireBrowser();
+      let page: Awaited<ReturnType<typeof createPage>> | null = null;
       try {
+        page = await createPage(browser);
         const details = await readPlaceDetails(page, url);
         const reviews = await readPlaceReviews(page, url, limit);
         return { details, reviews };
       } finally {
-        await page.close().catch(() => {});
+        await page?.close().catch(() => {});
+        releaseBrowser();
       }
     },
   };

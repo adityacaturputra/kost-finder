@@ -1,7 +1,7 @@
 /** Menjalankan job kos-finder: pencarian inkremental lalu pengayaan detail. */
 import type { KosItem, KosJob, KosProgress } from "@kost-finder/shared";
 import { createPage, enrichItems, searchKos, serializeItem } from "./core.js";
-import { getBrowser } from "./browser.js";
+import { acquireBrowser, releaseBrowser } from "./browser.js";
 import type { JobRunContext } from "./jobs.js";
 
 function resolveEnrichConcurrency(env: NodeJS.ProcessEnv = process.env): number {
@@ -35,12 +35,17 @@ export async function runKosJob(job: KosJob, ctx: JobRunContext): Promise<void> 
   });
   ctx.pushLog("Job dimulai");
 
-  const browser = await getBrowser();
-  if (ctx.signal.aborted) return;
+  const browser = await acquireBrowser();
+  if (ctx.signal.aborted) {
+    releaseBrowser();
+    return;
+  }
 
-  const page = await createPage(browser);
+  let page: Awaited<ReturnType<typeof createPage>> | null = null;
 
   try {
+    page = await createPage(browser);
+
     // Fase 1 — pencarian (item langsung dikirim inkremental via onItem)
     const items = await searchKos({
       page,
@@ -107,6 +112,7 @@ export async function runKosJob(job: KosJob, ctx: JobRunContext): Promise<void> 
       },
     });
   } finally {
-    await page.close().catch(() => {});
+    await page?.close().catch(() => {});
+    releaseBrowser();
   }
 }
