@@ -10,7 +10,8 @@ import {
 } from "@kost-finder/shared";
 import { formatDistance } from "./format";
 
-function buildSlug(label: string): string {
+/** Convert an arbitrary place label into a safe, concise filename slug. */
+export function buildExportSlug(label: string): string {
   return (
     label
       .toLowerCase()
@@ -71,7 +72,7 @@ export function buildLocalExportFile(input: {
   maxDistance: number;
   format: ExportFormat;
 }): LocalExportFile {
-  const slug = buildSlug(input.origin.label || "kos");
+  const slug = buildExportSlug(input.origin.label || "kos");
   const stamp = new Date().toISOString().slice(0, 10);
   const isJson = input.format === EXPORT_FORMAT.JSON;
 

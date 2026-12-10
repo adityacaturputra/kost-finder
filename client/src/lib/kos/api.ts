@@ -84,6 +84,7 @@ export async function createKosJob(input: {
   maxDistance: number;
   queries: readonly string[];
   provider?: KosProviderId;
+  wideSearch?: boolean;
 }): Promise<KosJob> {
   const data = await postJson<{ id: string; job?: KosJob }>(
     buildBackendApiUrl(KOS_API_PATHS.JOBS),

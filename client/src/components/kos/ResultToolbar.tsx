@@ -1,6 +1,7 @@
 "use client";
 
 import { EXPORT_FORMAT, type ExportFormat } from "@kost-finder/shared";
+import { PDF_LAYOUT, type PdfLayout } from "@/lib/kos/export-pdf-data";
 import {
   MIN_RATING_OPTIONS,
   SORT_OPTIONS,
@@ -23,7 +24,9 @@ export default function ResultToolbar({
   minRating,
   setMinRating,
   onExport,
+  onExportPdf,
   exportDisabled,
+  exportingPdfLayout = null,
   compact = false,
 }: {
   count: number;
@@ -38,7 +41,9 @@ export default function ResultToolbar({
   minRating: number;
   setMinRating: (value: number) => void;
   onExport: (format: ExportFormat) => void;
+  onExportPdf: (layout: PdfLayout) => void;
   exportDisabled: boolean;
+  exportingPdfLayout?: PdfLayout | null;
   compact?: boolean;
 }) {
   return (
@@ -102,15 +107,49 @@ export default function ResultToolbar({
         {compact ? "Telp" : "Ada telepon"}
       </button>
 
-      <div className="ml-auto flex items-center gap-2 border-black/10 sm:border-l sm:pl-3">
+      <div className="ml-auto flex flex-wrap items-center gap-1.5 border-black/10 sm:gap-2 sm:border-l sm:pl-3">
         <span className="whitespace-nowrap px-1 text-xs font-bold text-[var(--color-custom-dark-blue)]/60">
           {count} hasil
         </span>
         <button
           type="button"
+          onClick={() => onExportPdf(PDF_LAYOUT.MOBILE)}
+          disabled={exportDisabled || count === 0 || exportingPdfLayout !== null}
+          title={
+            count === 0
+              ? "Tidak ada hasil sesuai filter aktif"
+              : "Unduh PDF versi Mobile (1 kolom kartu, nyaman dibaca di HP tanpa zoom)"
+          }
+          className="whitespace-nowrap rounded-lg bg-[var(--color-custom-blue)] px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-[var(--color-custom-dark-blue)] disabled:opacity-40"
+        >
+          {exportingPdfLayout === PDF_LAYOUT.MOBILE
+            ? "Membuat…"
+            : compact
+              ? "PDF HP"
+              : "PDF Mobile"}
+        </button>
+        <button
+          type="button"
+          onClick={() => onExportPdf(PDF_LAYOUT.DESKTOP)}
+          disabled={exportDisabled || count === 0 || exportingPdfLayout !== null}
+          title={
+            count === 0
+              ? "Tidak ada hasil sesuai filter aktif"
+              : "Unduh PDF versi Desktop (tabel A4 landscape)"
+          }
+          className="whitespace-nowrap rounded-lg bg-[var(--color-custom-dark-blue)] px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-[var(--color-custom-blue)] disabled:opacity-40"
+        >
+          {exportingPdfLayout === PDF_LAYOUT.DESKTOP
+            ? "Membuat…"
+            : compact
+              ? "PDF PC"
+              : "PDF Desktop"}
+        </button>
+        <button
+          type="button"
           onClick={() => onExport(EXPORT_FORMAT.MD)}
           disabled={exportDisabled}
-          className="whitespace-nowrap rounded-lg bg-[var(--color-custom-dark-blue)] px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-[var(--color-custom-blue)] disabled:opacity-40"
+          className="whitespace-nowrap rounded-lg border border-black/10 px-2.5 py-1.5 text-xs font-bold text-[var(--color-custom-dark-blue)] transition hover:bg-black/5 disabled:opacity-40"
         >
           {compact ? ".md" : "Export .md"}
         </button>

@@ -36,6 +36,16 @@ export function useKosReviews(options: {
     setLoadingReviews(false);
   }, []);
 
+  const hydrateReviews = useCallback(
+    (savedReviews?: Readonly<Record<string, KosReview[]>>) => {
+      activeRequestRef.current?.abort();
+      activeRequestRef.current = null;
+      setReviewCache(savedReviews ? { ...savedReviews } : {});
+      setLoadingReviews(false);
+    },
+    [],
+  );
+
   const loadReviews = useCallback(
     async (
       item: KosItem,
@@ -79,5 +89,11 @@ export function useKosReviews(options: {
     [isDemo, onError, provider, runtime],
   );
 
-  return { reviewCache, loadingReviews, loadReviews, resetReviews };
+  return {
+    reviewCache,
+    loadingReviews,
+    loadReviews,
+    resetReviews,
+    hydrateReviews,
+  };
 }

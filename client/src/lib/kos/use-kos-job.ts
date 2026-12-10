@@ -271,6 +271,7 @@ export function useKosJob(options: {
       queries: readonly string[],
       provider?: KosProviderId,
       runtime?: KosProviderRuntime,
+      wideSearch = false,
     ) => {
       if (!origin) return;
       nextStreamAbortRef.current?.abort();
@@ -290,7 +291,7 @@ export function useKosJob(options: {
 
         try {
           await streamNextKosSearch(
-            { origin, maxDistance: radius, queries },
+            { origin, maxDistance: radius, queries, wideSearch },
             {
               onOpen: () => setStreamState(STREAM_STATE.CONNECTED),
               onEvent: (event) => {
@@ -327,6 +328,7 @@ export function useKosJob(options: {
           maxDistance: radius,
           queries,
           provider,
+          wideSearch,
         });
         markOnline();
         setJob(created);
@@ -379,6 +381,19 @@ export function useKosJob(options: {
     }
   }, [job]);
 
+  const loadJob = useCallback((savedJob: KosJob) => {
+    nextStreamAbortRef.current?.abort();
+    nextStreamAbortRef.current = null;
+    eventSourceRef.current?.close();
+    eventSourceRef.current = null;
+    setStreamJobId(null);
+    setStreamState(STREAM_STATE.IDLE);
+    setRunning(false);
+    setCancelling(false);
+    setError(null);
+    setJob(savedJob);
+  }, []);
+
   return {
     job,
     streamState,
@@ -388,5 +403,6 @@ export function useKosJob(options: {
     setError,
     startSearch,
     cancelSearch,
+    loadJob,
   };
 }

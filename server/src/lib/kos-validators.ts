@@ -64,6 +64,7 @@ export function parseCreateJobBody(body: unknown): ValidationResult<CreateJobInp
       maxDistance,
       queries: queries.length > 0 ? queries.slice(0, 15) : DEFAULT_QUERIES,
       provider: parsedProvider.data,
+      wideSearch: Boolean(record.wideSearch),
     },
   };
 }

@@ -17,7 +17,13 @@ import {
 export const dynamic = "force-dynamic";
 
 function parseSearchRequest(body: unknown):
-  | { ok: true; origin: KosOrigin; maxDistance: number; queries: string[] }
+  | {
+      ok: true;
+      origin: KosOrigin;
+      maxDistance: number;
+      queries: string[];
+      wideSearch: boolean;
+    }
   | { ok: false; error: string } {
   const record =
     body && typeof body === "object" ? (body as Record<string, unknown>) : {};
@@ -48,6 +54,7 @@ function parseSearchRequest(body: unknown):
     origin: { label: String(rawOrigin.label ?? "Lokasi kustom"), lat, lng },
     maxDistance,
     queries,
+    wideSearch: Boolean(record.wideSearch),
   };
 }
 
@@ -80,6 +87,7 @@ export async function POST(request: Request) {
     createdAt: Date.now(),
     status: KOS_JOB_STATUS.SEARCHING,
     provider: KOS_PROVIDER.GMAPS_API,
+    wideSearch: parsed.wideSearch,
     origin: parsed.origin,
     maxDistance: parsed.maxDistance,
     queries: parsed.queries,
@@ -125,6 +133,7 @@ export async function POST(request: Request) {
           origin: parsed.origin,
           maxDistance: parsed.maxDistance,
           queries: parsed.queries,
+          wideSearch: parsed.wideSearch,
           signal: request.signal,
           onItem: (item) => {
             totalFound += 1;

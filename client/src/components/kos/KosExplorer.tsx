@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   DEFAULT_ORIGIN,
+  EXPORT_FORMAT,
   KOS_PROVIDER,
   KOS_PROVIDER_RUNTIME,
   UI_PRESET_QUERIES,
@@ -14,9 +15,19 @@ import {
 import { ServerWakingError, downloadKosExport, geocodeOrigin } from "@/lib/kos/api";
 import { DEFAULT_SELECTED_QUERIES, RADIUS_LIMITS } from "@/lib/kos/constants";
 import { DEMO_ORIGIN, makeDemoJob } from "@/lib/kos/demo";
+import {
+  PDF_LAYOUT,
+  downloadKosPdf,
+  type PdfLayout,
+} from "@/lib/kos/export-pdf";
+import {
+  hydrateJobFromHistory,
+  type SavedSearchEntry,
+} from "@/lib/kos/search-history-storage";
 import { useKosFilters } from "@/lib/kos/use-kos-filters";
 import { useKosJob } from "@/lib/kos/use-kos-job";
 import { useKosReviews } from "@/lib/kos/use-kos-reviews";
+import { useSearchHistory } from "@/lib/kos/use-search-history";
 import {
   mergeProvidersInfo,
   useNextProviders,
@@ -27,6 +38,7 @@ import JobProgress from "./JobProgress";
 import KosResultsLayout from "./KosResultsLayout";
 import ResultToolbar from "./ResultToolbar";
 import SearchForm from "./SearchForm";
+import SearchHistoryPanel from "./SearchHistoryPanel";
 import ServerStatusBadge from "./ServerStatusBadge";
 import StatsGrid from "./StatsGrid";
 
@@ -45,7 +57,11 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
     ...DEFAULT_SELECTED_QUERIES,
   ]);
   const [manualProvider, setManualProvider] = useState<KosProviderId | null>(null);
+  const [wideSearch, setWideSearch] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [exportingPdfLayout, setExportingPdfLayout] = useState<PdfLayout | null>(
+    null,
+  );
   const geocodeAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -77,6 +93,7 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
     setError,
     startSearch,
     cancelSearch,
+    loadJob,
   } = useKosJob({
     initialJob: initialDemoJob,
     markOnline: notifyOnline,
@@ -114,12 +131,29 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
   const reviewRuntime =
     providersInfo?.providers[reviewProvider]?.runtime ?? KOS_PROVIDER_RUNTIME.SERVER;
 
-  const { reviewCache, loadingReviews, loadReviews, resetReviews } = useKosReviews({
+  const {
+    reviewCache,
+    loadingReviews,
+    loadReviews,
+    resetReviews,
+    hydrateReviews,
+  } = useKosReviews({
     isDemo: demo,
     provider: reviewProvider,
     runtime: reviewRuntime,
     onError: setError,
   });
+
+  const {
+    entries: historyEntries,
+    autoSave: historyAutoSave,
+    isCurrentJobSaved,
+    saveCurrentJob,
+    removeEntry: removeHistoryEntry,
+    clearHistory,
+    toggleAutoSave: toggleHistoryAutoSave,
+    markJobLoadedFromHistory,
+  } = useSearchHistory({ enabled: !demo, job, reviewCache });
 
   const items = useMemo(() => job?.items ?? [], [job]);
   const filters = useKosFilters(items);
@@ -177,7 +211,14 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
   const handleStartSearch = useCallback(() => {
     setSelectedId(null);
     resetReviews();
-    void startSearch(origin, radius, selectedQueries, activeProvider, activeRuntime);
+    void startSearch(
+      origin,
+      radius,
+      selectedQueries,
+      activeProvider,
+      activeRuntime,
+      wideSearch,
+    );
   }, [
     origin,
     radius,
@@ -185,12 +226,73 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
     selectedQueries,
     activeProvider,
     activeRuntime,
+    wideSearch,
     startSearch,
   ]);
+
+  const handleLoadHistory = useCallback(
+    (entry: SavedSearchEntry) => {
+      markJobLoadedFromHistory(entry.id);
+      setSelectedId(null);
+      setOrigin(entry.origin);
+      setOriginQuery(entry.origin.label);
+      setRadius(entry.maxDistance);
+      if (entry.queries.length > 0) {
+        setSelectedQueries([...entry.queries]);
+      }
+      hydrateReviews(entry.reviewCache);
+      loadJob(hydrateJobFromHistory(entry));
+    },
+    [markJobLoadedFromHistory, hydrateReviews, loadJob],
+  );
+
+  const handleExportPdf = useCallback(
+    async (layout: PdfLayout) => {
+      if (!job || filters.visibleItems.length === 0) return;
+      setExportingPdfLayout(layout);
+      try {
+        await downloadKosPdf({
+          items: filters.visibleItems,
+          totalCount: job.items.length,
+          origin: job.origin,
+          maxDistance: job.maxDistance,
+          layout,
+          filters: {
+            text: filters.text,
+            sort: filters.sort,
+            onlyWhatsApp: filters.onlyWhatsApp,
+            onlyPhone: filters.onlyPhone,
+            minRating: filters.minRating,
+          },
+          reviewCache,
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Gagal membuat PDF");
+      } finally {
+        setExportingPdfLayout(null);
+      }
+    },
+    [
+      job,
+      filters.visibleItems,
+      filters.text,
+      filters.sort,
+      filters.onlyWhatsApp,
+      filters.onlyPhone,
+      filters.minRating,
+      reviewCache,
+      setError,
+    ],
+  );
 
   const handleExport = useCallback(
     async (format: ExportFormat) => {
       if (!job || job.items.length === 0) return;
+      if (format === EXPORT_FORMAT.PDF) {
+        await handleExportPdf(PDF_LAYOUT.DESKTOP);
+        return;
+      }
+
       try {
         await downloadKosExport({
           items: job.items,
@@ -203,7 +305,7 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
         setError(err instanceof Error ? err.message : "Gagal export data");
       }
     },
-    [job, activeRuntime, setError],
+    [job, handleExportPdf, activeRuntime, setError],
   );
 
   return (
@@ -255,10 +357,28 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
         provider={activeProvider}
         onProviderChange={setManualProvider}
         providersInfo={providersInfo}
+        wideSearch={wideSearch}
+        onWideSearchChange={setWideSearch}
         onSubmit={handleStartSearch}
         running={running}
         error={error}
       />
+
+      {!demo && (
+        <SearchHistoryPanel
+          entries={historyEntries}
+          activeJobId={job?.id ?? null}
+          autoSave={historyAutoSave}
+          canSaveCurrent={Boolean(job && !running && job.items.length > 0)}
+          isCurrentJobSaved={isCurrentJobSaved}
+          running={running}
+          onSelect={handleLoadHistory}
+          onSaveCurrent={saveCurrentJob}
+          onRemove={removeHistoryEntry}
+          onClearAll={clearHistory}
+          onToggleAutoSave={toggleHistoryAutoSave}
+        />
+      )}
 
       {job && (
         <JobProgress
@@ -285,7 +405,9 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
           minRating={filters.minRating}
           setMinRating={filters.setMinRating}
           onExport={handleExport}
+          onExportPdf={handleExportPdf}
           exportDisabled={items.length === 0}
+          exportingPdfLayout={exportingPdfLayout}
         />
       )}
 

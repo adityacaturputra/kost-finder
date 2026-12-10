@@ -58,6 +58,7 @@ export interface StreamNextSearchInput {
   origin: KosOrigin;
   maxDistance: number;
   queries: readonly string[];
+  wideSearch?: boolean;
 }
 
 /** Open a streaming POST SSE search against Next.js `/api/kos/search` (zero Chromium needed). */

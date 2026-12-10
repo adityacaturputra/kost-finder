@@ -103,6 +103,7 @@ export class JobManager {
       createdAt: Date.now(),
       status: KOS_JOB_STATUS.QUEUED,
       provider: input.provider ?? KOS_PROVIDER.SCRAPER,
+      wideSearch: Boolean(input.wideSearch),
       origin: { ...input.origin },
       maxDistance: input.maxDistance,
       queries: [...input.queries],

@@ -64,6 +64,7 @@ export default function JobProgress({
           {job.provider && (
             <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--color-custom-blue)]/10 px-2 py-0.5 text-[10px] font-bold text-[var(--color-custom-dark-blue)]">
               {PROVIDER_SHORT_LABELS[job.provider]}
+              {job.wideSearch ? " · 5 zona" : ""}
             </span>
           )}
 

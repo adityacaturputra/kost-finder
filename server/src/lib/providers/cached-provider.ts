@@ -33,11 +33,12 @@ const DEFAULT_CACHE_OPTIONS = {
 function buildSearchCacheKey(job: KosJob): string {
   const lat = job.origin.lat.toFixed(4);
   const lng = job.origin.lng.toFixed(4);
+  const mode = job.wideSearch ? "wide" : "single";
   const queries = [...job.queries]
     .map((q) => q.trim().toLowerCase())
     .sort()
     .join("|");
-  return `${lat},${lng}:${job.maxDistance}:${queries}`;
+  return `${mode}:${lat},${lng}:${job.maxDistance}:${queries}`;
 }
 
 function buildDetailCacheKey(request: KosDetailRequest): string {

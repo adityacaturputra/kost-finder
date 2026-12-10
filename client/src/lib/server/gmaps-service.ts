@@ -70,7 +70,7 @@ export function getNextGmapsService(
     return cachedState.service;
   }
 
-  const maxPagesPerQuery = parseBoundedInt(env.GMAPS_MAX_PAGES_PER_QUERY, 2, 1, 3);
+  const maxPagesPerQuery = parseBoundedInt(env.GMAPS_MAX_PAGES_PER_QUERY, 3, 1, 3);
   const cacheTtlMs = parseBoundedInt(
     env.GMAPS_CACHE_TTL_MS,
     30 * 60 * 1000,

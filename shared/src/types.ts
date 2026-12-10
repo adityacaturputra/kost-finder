@@ -97,10 +97,11 @@ export function isKosProviderId(value: unknown): value is KosProviderId {
   return value === KOS_PROVIDER.SCRAPER || value === KOS_PROVIDER.GMAPS_API;
 }
 
-/** Export formats supported by both client and server. */
+/** Export formats supported by Kost Finder (MD/JSON via client or server, PDF client-side). */
 export const EXPORT_FORMAT = {
   MD: "md",
   JSON: "json",
+  PDF: "pdf",
 } as const;
 
 export type ExportFormat = (typeof EXPORT_FORMAT)[keyof typeof EXPORT_FORMAT];
@@ -110,6 +111,7 @@ export interface KosJob {
   createdAt: number;
   status: KosJobStatus;
   provider?: KosProviderId;
+  wideSearch?: boolean;
   origin: KosOrigin;
   maxDistance: number;
   queries: string[];

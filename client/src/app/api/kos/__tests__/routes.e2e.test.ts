@@ -287,4 +287,66 @@ describe("Next.js /api/kos/* Route Handlers E2E", () => {
     expect(errBody.error).toContain("[REDACTED]");
     expect(errBody.error).not.toContain("secret-key-abc");
   });
+
+  it("TC6: POST /api/kos/search with wideSearch=true fans out across 5 cardinal zones, dedupes, and uses distinct cache key", async () => {
+    process.env.GMAPS_API_KEY = "test-api-key";
+    const centersSeen: string[] = [];
+    let callIdx = 0;
+
+    const fetchMock = vi.fn(
+      async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        callIdx += 1;
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          locationBias?: {
+            circle?: { center?: { latitude: number; longitude: number } };
+          };
+        };
+        const c = body.locationBias?.circle?.center;
+        if (c) centersSeen.push(`${c.latitude.toFixed(3)},${c.longitude.toFixed(3)}`);
+
+        return new Response(
+          JSON.stringify({
+            places: [
+              // Unique place per zone + one shared duplicate across all zones
+              makePlace({
+                id: `ChIJ-zone-${callIdx}`,
+                displayName: { text: `Kos Zona ${callIdx}` },
+                location: { latitude: c?.latitude ?? -6.227, longitude: c?.longitude ?? 106.832 },
+              }),
+              makePlace({
+                id: "ChIJ-shared-dup",
+                displayName: { text: "Kos Duplikat" },
+                location: { latitude: -6.227, longitude: 106.832 },
+              }),
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await postSearch(
+      postJson("http://localhost:3000/api/kos/search", {
+        origin: { label: "XL Center", lat: -6.2271, lng: 106.8327 },
+        maxDistance: 5000,
+        queries: ["kos"],
+        wideSearch: true,
+      }),
+    );
+    expect(res.status).toBe(200);
+
+    const parsed = parseSseBuffer(await res.text());
+    let job: KosJob | null = null;
+    for (const evt of parsed.events) {
+      job = applyKosSseEvent(job, evt);
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(new Set(centersSeen).size).toBe(5);
+    expect(job?.wideSearch).toBe(true);
+    // 5 unique zone items + 1 deduped shared item = 6 items total
+    expect(job?.items).toHaveLength(6);
+    expect(job?.log.some((line) => line.includes("5 zona"))).toBe(true);
+  });
 });

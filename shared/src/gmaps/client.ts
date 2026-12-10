@@ -15,6 +15,7 @@ import {
   type KosPlaceDetails,
   type KosReviewsPayload,
 } from "./adapter.js";
+import { buildSearchZones } from "./grid.js";
 
 const GMAPS_PLACES_ENDPOINT = {
   SEARCH_TEXT: "https://places.googleapis.com/v1/places:searchText",
@@ -86,6 +87,7 @@ export interface GmapsSearchInput {
   origin: KosOrigin;
   maxDistance: number;
   queries: readonly string[];
+  wideSearch?: boolean;
   signal?: AbortSignal;
   onItem?: (item: KosItem) => void;
   onProgress?: (progress: KosProgress) => void;
@@ -115,7 +117,7 @@ export class GmapsPlacesClient implements GmapsPlacesService {
 
   constructor(options: GmapsPlacesClientOptions) {
     this.apiKey = options.apiKey.trim();
-    this.maxPagesPerQuery = Math.min(3, Math.max(1, options.maxPagesPerQuery ?? 2));
+    this.maxPagesPerQuery = Math.min(3, Math.max(1, options.maxPagesPerQuery ?? 3));
     this.fetchFn = options.fetchFn ?? fetch;
   }
 
@@ -218,72 +220,93 @@ export class GmapsPlacesClient implements GmapsPlacesService {
   }
 
   async searchPlaces(input: GmapsSearchInput): Promise<KosItem[]> {
-    const { origin, maxDistance, queries, signal, onItem, onProgress, onLog } = input;
+    const {
+      origin,
+      maxDistance,
+      queries,
+      wideSearch = false,
+      signal,
+      onItem,
+      onProgress,
+      onLog,
+    } = input;
     const seenIds = new Set<string>();
     const results: KosItem[] = [];
-    const radius = Math.min(Math.max(maxDistance, 200), 50_000);
+    const zones = buildSearchZones(origin, maxDistance, wideSearch);
+    const pagesPerStep =
+      zones.length > 1 ? Math.min(this.maxPagesPerQuery, 2) : this.maxPagesPerQuery;
+    const totalSteps = queries.length * zones.length;
 
-    onLog?.("Job dimulai via Google Maps API (Places API New)");
+    onLog?.(
+      zones.length > 1
+        ? `Job dimulai via Google Maps API (mode multi-titik: ${zones.length} zona)`
+        : "Job dimulai via Google Maps API (Places API New)",
+    );
 
-    for (let index = 0; index < queries.length; index += 1) {
+    let stepIndex = 0;
+    for (const zone of zones) {
       if (signal?.aborted) break;
-      const query = queries[index];
-      const queryIndex = index + 1;
 
-      onProgress?.({
-        phase: "search",
-        message: `Mencari "${query}" via Google Maps API`,
-        queryIndex,
-        queryTotal: queries.length,
-        found: seenIds.size,
-      });
-      onLog?.(`Query ${queryIndex}/${queries.length}: "${query}"`);
-
-      let pageToken: string | undefined;
-      for (let pageNum = 0; pageNum < this.maxPagesPerQuery; pageNum += 1) {
+      for (const query of queries) {
         if (signal?.aborted) break;
+        stepIndex += 1;
 
-        const body: Record<string, unknown> = {
-          textQuery: query,
-          languageCode: "id",
-          regionCode: "ID",
-          pageSize: 20,
-          locationBias: {
-            circle: {
-              center: {
-                latitude: origin.lat,
-                longitude: origin.lng,
-              },
-              radius,
-            },
-          },
-        };
-        if (pageToken) body.pageToken = pageToken;
+        const zoneSuffix = zones.length > 1 ? ` · zona ${zone.label}` : "";
+        onProgress?.({
+          phase: "search",
+          message: `Mencari "${query}"${zoneSuffix}`,
+          queryIndex: stepIndex,
+          queryTotal: totalSteps,
+          found: seenIds.size,
+        });
+        onLog?.(`Langkah ${stepIndex}/${totalSteps}: "${query}"${zoneSuffix}`);
 
-        const response = await this.requestJson<GmapsSearchTextResponse>(
-          GMAPS_PLACES_ENDPOINT.SEARCH_TEXT,
-          {
-            method: "POST",
-            signal,
-            body: JSON.stringify(body),
-          },
-          GMAPS_FIELD_MASK.SEARCH,
-        );
-
-        for (const place of response.places ?? []) {
+        let pageToken: string | undefined;
+        for (let pageNum = 0; pageNum < pagesPerStep; pageNum += 1) {
           if (signal?.aborted) break;
-          if (!isLikelyKosPlace(place)) continue;
-          const item = adaptGmapsPlaceToKosItem(place, origin);
-          if (!item || item.distance > maxDistance) continue;
-          if (seenIds.has(item.id)) continue;
 
-          seenIds.add(item.id);
-          results.push(item);
-          onItem?.(item);
+          const body: Record<string, unknown> = {
+            textQuery: query,
+            languageCode: "id",
+            regionCode: "ID",
+            pageSize: 20,
+            locationBias: {
+              circle: {
+                center: {
+                  latitude: zone.lat,
+                  longitude: zone.lng,
+                },
+                radius: zone.radius,
+              },
+            },
+          };
+          if (pageToken) body.pageToken = pageToken;
+
+          const response = await this.requestJson<GmapsSearchTextResponse>(
+            GMAPS_PLACES_ENDPOINT.SEARCH_TEXT,
+            {
+              method: "POST",
+              signal,
+              body: JSON.stringify(body),
+            },
+            GMAPS_FIELD_MASK.SEARCH,
+          );
+
+          for (const place of response.places ?? []) {
+            if (signal?.aborted) break;
+            if (!isLikelyKosPlace(place)) continue;
+            const item = adaptGmapsPlaceToKosItem(place, origin);
+            if (!item || item.distance > maxDistance) continue;
+            if (seenIds.has(item.id)) continue;
+
+            seenIds.add(item.id);
+            results.push(item);
+            onItem?.(item);
+          }
+
+          pageToken = response.nextPageToken;
+          if (!pageToken) break;
         }
-
-        pageToken = response.nextPageToken;
-        if (!pageToken) break;
       }
     }
 

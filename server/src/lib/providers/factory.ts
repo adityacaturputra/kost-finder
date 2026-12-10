@@ -45,7 +45,7 @@ export class KosProviderFactory {
     this.configuredDefault = isKosProviderId(env.KOS_PROVIDER)
       ? env.KOS_PROVIDER
       : null;
-    this.maxPagesPerQuery = parseEnvInt(env.GMAPS_MAX_PAGES_PER_QUERY, 2, 1, 3);
+    this.maxPagesPerQuery = parseEnvInt(env.GMAPS_MAX_PAGES_PER_QUERY, 3, 1, 3);
     this.cacheTtlMs = parseEnvInt(
       env.GMAPS_CACHE_TTL_MS,
       30 * 60 * 1000,

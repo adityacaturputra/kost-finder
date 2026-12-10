@@ -66,11 +66,12 @@ export class BoundedTtlCache<T> {
 function buildSearchKey(input: GmapsSearchInput): string {
   const lat = input.origin.lat.toFixed(4);
   const lng = input.origin.lng.toFixed(4);
+  const mode = input.wideSearch ? "wide" : "single";
   const queries = [...input.queries]
     .map((q) => q.trim().toLowerCase())
     .sort()
     .join("|");
-  return `${lat},${lng}:${input.maxDistance}:${queries}`;
+  return `${mode}:${lat},${lng}:${input.maxDistance}:${queries}`;
 }
 
 function buildDetailKey(input: GmapsDetailInput): string {

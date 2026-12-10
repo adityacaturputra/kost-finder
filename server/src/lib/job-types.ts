@@ -35,6 +35,7 @@ export interface CreateJobInput {
   maxDistance: number;
   queries: readonly string[];
   provider?: KosProviderId;
+  wideSearch?: boolean;
 }
 
 export interface SubscribeResult {

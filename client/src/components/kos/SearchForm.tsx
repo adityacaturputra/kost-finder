@@ -24,6 +24,8 @@ export default function SearchForm({
   provider,
   onProviderChange,
   providersInfo,
+  wideSearch,
+  onWideSearchChange,
   onSubmit,
   running,
   error,
@@ -41,6 +43,8 @@ export default function SearchForm({
   provider: KosProviderId;
   onProviderChange: (provider: KosProviderId) => void;
   providersInfo?: KosProvidersInfo;
+  wideSearch: boolean;
+  onWideSearchChange: (enabled: boolean) => void;
   onSubmit: () => void;
   running: boolean;
   error: string | null;
@@ -129,6 +133,9 @@ export default function SearchForm({
             value={provider}
             onChange={onProviderChange}
             providersInfo={providersInfo}
+            wideSearch={wideSearch}
+            onWideSearchChange={onWideSearchChange}
+            radius={radius}
             disabled={running}
           />
 

@@ -49,6 +49,7 @@ export class GoogleMapsApiKosProvider implements KosDataProvider {
       origin: job.origin,
       maxDistance: job.maxDistance,
       queries: job.queries,
+      wideSearch: job.wideSearch,
       signal: ctx.signal,
       onItem: (item) => ctx.upsertItem(item, KOS_SSE_ITEM_MODE.FOUND),
       onProgress: (progress) => ctx.setProgress(progress),
