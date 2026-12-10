@@ -1,101 +1,51 @@
 /**
- * Manajemen job in-memory + antrean concurrency + pub/sub SSE inkremental.
+ * In-memory job manager with FIFO concurrency queue and incremental SSE pub/sub.
  */
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
-  MAX_JOB_LOG_LINES,
+  KOS_JOB_STATUS,
+  KOS_SSE_EVENT,
+  KOS_SSE_ITEM_MODE,
   isTerminalJobStatus,
   type KosItem,
   type KosJob,
-  type KosJobStatus,
-  type KosOrigin,
-  type KosProgress,
-  type KosSseEvent,
+  type KosSseItemMode,
 } from "@kost-finder/shared";
+import {
+  JobCapacityError,
+  SseLimitError,
+  resolveJobLimits,
+  type JobManagerLimits,
+} from "./job-config.js";
+import {
+  appendJobLog,
+  cloneJob,
+  pruneManagedJobs,
+  publishJobEvent,
+  resolveInitialSseEvents,
+} from "./job-events.js";
+import {
+  JOB_EVENT_CHANNEL,
+  type CreateJobInput,
+  type JobRunContext,
+  type JobRunner,
+  type ManagedJob,
+  type SequencedSseEvent,
+  type SubscribeResult,
+} from "./job-types.js";
 
-export interface SequencedSseEvent {
-  seq: number;
-  event: KosSseEvent;
-}
-
-export interface JobRunContext {
-  signal: AbortSignal;
-  setStatus: (status: KosJobStatus, progress: KosProgress) => void;
-  setProgress: (progress: KosProgress) => void;
-  upsertItem: (item: KosItem, mode?: "found" | "updated") => void;
-  pushLog: (line: string) => void;
-}
-
-export type JobRunner = (job: KosJob, ctx: JobRunContext) => Promise<void>;
-
-export interface JobManagerLimits {
-  maxConcurrentJobs: number;
-  maxQueuedJobs: number;
-  maxStoredJobs: number;
-  jobTtlMs: number;
-  maxSseClientsPerJob: number;
-  eventHistoryLimit: number;
-}
-
-export class JobCapacityError extends Error {
-  readonly statusCode = 429;
-  constructor(message: string) {
-    super(message);
-    this.name = "JobCapacityError";
-  }
-}
-
-export class SseLimitError extends Error {
-  readonly statusCode = 429;
-  constructor(message: string) {
-    super(message);
-    this.name = "SseLimitError";
-  }
-}
-
-interface ManagedJob {
-  job: KosJob;
-  abortController: AbortController;
-  emitter: EventEmitter;
-  events: SequencedSseEvent[];
-  nextSeq: number;
-  sseClients: number;
-}
-
-function parsePositiveInt(
-  value: string | undefined,
-  fallback: number,
-  min: number,
-  max: number,
-): number {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.min(max, Math.max(min, Math.floor(parsed)));
-}
-
-export function resolveJobLimits(env: NodeJS.ProcessEnv = process.env): JobManagerLimits {
-  return {
-    maxConcurrentJobs: parsePositiveInt(env.MAX_CONCURRENT_JOBS, 2, 1, 10),
-    maxQueuedJobs: parsePositiveInt(env.MAX_QUEUED_JOBS, 5, 0, 50),
-    maxStoredJobs: parsePositiveInt(env.MAX_STORED_JOBS, 20, 5, 200),
-    jobTtlMs: parsePositiveInt(env.JOB_TTL_MS, 1000 * 60 * 60, 10_000, 1000 * 60 * 60 * 24),
-    maxSseClientsPerJob: parsePositiveInt(env.MAX_SSE_CLIENTS_PER_JOB, 10, 1, 100),
-    eventHistoryLimit: parsePositiveInt(env.JOB_EVENT_HISTORY_LIMIT, 1000, 50, 5000),
-  };
-}
-
-export interface CreateJobInput {
-  origin: KosOrigin;
-  maxDistance: number;
-  queries: string[];
-}
-
-export interface SubscribeResult {
-  initialEvents: SequencedSseEvent[];
-  isTerminal: boolean;
-  unsubscribe: () => void;
-}
+export {
+  JobCapacityError,
+  SseLimitError,
+  resolveJobLimits,
+  type CreateJobInput,
+  type JobManagerLimits,
+  type JobRunContext,
+  type JobRunner,
+  type SequencedSseEvent,
+  type SubscribeResult,
+};
 
 export class JobManager {
   private readonly store = new Map<string, ManagedJob>();
@@ -109,10 +59,7 @@ export class JobManager {
     limits?: Partial<JobManagerLimits>;
   }) {
     this.runner = options.runner;
-    this.limits = {
-      ...resolveJobLimits(),
-      ...options.limits,
-    };
+    this.limits = { ...resolveJobLimits(), ...options.limits };
   }
 
   getLimits(): JobManagerLimits {
@@ -133,50 +80,8 @@ export class JobManager {
     };
   }
 
-  private prune() {
-    const now = Date.now();
-    for (const [id, managed] of this.store) {
-      if (
-        now - managed.job.createdAt > this.limits.jobTtlMs &&
-        isTerminalJobStatus(managed.job.status) &&
-        managed.sseClients === 0
-      ) {
-        this.store.delete(id);
-      }
-    }
-
-    while (this.store.size > this.limits.maxStoredJobs) {
-      const oldest = [...this.store.values()]
-        .filter((m) => isTerminalJobStatus(m.job.status) && m.sseClients === 0)
-        .sort((a, b) => a.job.createdAt - b.job.createdAt)[0];
-      if (!oldest) break;
-      this.store.delete(oldest.job.id);
-    }
-  }
-
-  private cloneJob(job: KosJob): KosJob {
-    return {
-      ...job,
-      origin: { ...job.origin },
-      queries: [...job.queries],
-      progress: { ...job.progress },
-      items: job.items.map((item) => ({ ...item })),
-      log: [...job.log],
-    };
-  }
-
-  private publish(managed: ManagedJob, event: KosSseEvent) {
-    const seq = managed.nextSeq++;
-    const sequenced: SequencedSseEvent = { seq, event };
-    managed.events.push(sequenced);
-    if (managed.events.length > this.limits.eventHistoryLimit) {
-      managed.events.shift();
-    }
-    managed.emitter.emit("event", sequenced);
-  }
-
   createJob(input: CreateJobInput): KosJob {
-    this.prune();
+    pruneManagedJobs(this.store, this.limits);
 
     if (
       this.activeJobIds.size >= this.limits.maxConcurrentJobs &&
@@ -195,12 +100,12 @@ export class JobManager {
     const job: KosJob = {
       id: randomUUID(),
       createdAt: Date.now(),
-      status: "queued",
+      status: KOS_JOB_STATUS.QUEUED,
       origin: { ...input.origin },
       maxDistance: input.maxDistance,
       queries: [...input.queries],
       progress: {
-        phase: "queued",
+        phase: KOS_JOB_STATUS.QUEUED,
         message:
           queuePosition > 0
             ? `Menunggu antrean (posisi #${queuePosition})…`
@@ -213,67 +118,71 @@ export class JobManager {
     const emitter = new EventEmitter();
     emitter.setMaxListeners(this.limits.maxSseClientsPerJob + 5);
 
-    const managed: ManagedJob = {
+    this.store.set(job.id, {
       job,
       abortController: new AbortController(),
       emitter,
       events: [],
       nextSeq: 1,
       sseClients: 0,
-    };
-
-    this.store.set(job.id, managed);
+    });
     this.queue.push(job.id);
     this.pumpQueue();
 
-    return this.cloneJob(job);
+    return cloneJob(job);
   }
 
   getJob(id: string): KosJob | undefined {
     const managed = this.store.get(id);
-    return managed ? this.cloneJob(managed.job) : undefined;
+    return managed ? cloneJob(managed.job) : undefined;
   }
 
   listJobs(): KosJob[] {
     return [...this.store.values()]
       .sort((a, b) => b.job.createdAt - a.job.createdAt)
-      .map((m) => this.cloneJob(m.job));
+      .map((m) => cloneJob(m.job));
   }
 
   cancelJob(id: string): KosJob | undefined {
     const managed = this.store.get(id);
     if (!managed) return undefined;
     if (isTerminalJobStatus(managed.job.status)) {
-      return this.cloneJob(managed.job);
+      return cloneJob(managed.job);
     }
 
     const queueIndex = this.queue.indexOf(id);
-    if (queueIndex >= 0) {
-      this.queue.splice(queueIndex, 1);
-    }
+    if (queueIndex >= 0) this.queue.splice(queueIndex, 1);
 
     const finishedAt = Date.now();
-    managed.job.status = "cancelled";
+    managed.job.status = KOS_JOB_STATUS.CANCELLED;
     managed.job.finishedAt = finishedAt;
     managed.job.progress = {
       ...managed.job.progress,
-      phase: "cancelled",
+      phase: KOS_JOB_STATUS.CANCELLED,
       message: "Pencarian dibatalkan",
     };
-    this.appendLog(managed, "Pencarian dibatalkan oleh pengguna");
+    appendJobLog(
+      managed,
+      "Pencarian dibatalkan oleh pengguna",
+      this.limits.eventHistoryLimit,
+    );
     managed.abortController.abort();
 
-    this.publish(managed, {
-      event: "cancelled",
-      data: {
-        status: "cancelled",
-        progress: { ...managed.job.progress },
-        finishedAt,
+    publishJobEvent(
+      managed,
+      {
+        event: KOS_SSE_EVENT.CANCELLED,
+        data: {
+          status: KOS_JOB_STATUS.CANCELLED,
+          progress: { ...managed.job.progress },
+          finishedAt,
+        },
       },
-    });
+      this.limits.eventHistoryLimit,
+    );
 
     this.pumpQueue();
-    return this.cloneJob(managed.job);
+    return cloneJob(managed.job);
   }
 
   subscribe(
@@ -291,67 +200,24 @@ export class JobManager {
     }
 
     const isTerminal = isTerminalJobStatus(managed.job.status);
-    let initialEvents: SequencedSseEvent[];
-
-    const oldestSeq = managed.events[0]?.seq ?? managed.nextSeq;
-    const latestSeq = managed.nextSeq - 1;
-
-    if (
-      typeof lastEventId === "number" &&
-      Number.isInteger(lastEventId) &&
-      lastEventId > 0 &&
-      lastEventId >= oldestSeq - 1 &&
-      lastEventId <= latestSeq
-    ) {
-      initialEvents = managed.events.filter((e) => e.seq > lastEventId);
-    } else {
-      initialEvents = [
-        {
-          seq: latestSeq,
-          event: {
-            event: "snapshot",
-            data: { job: this.cloneJob(managed.job) },
-          },
-        },
-      ];
-    }
+    const initialEvents = resolveInitialSseEvents(managed, lastEventId);
 
     if (isTerminal) {
-      return {
-        initialEvents,
-        isTerminal: true,
-        unsubscribe: () => {},
-      };
+      return { initialEvents, isTerminal: true, unsubscribe: () => {} };
     }
 
     managed.sseClients += 1;
     let active = true;
-    managed.emitter.on("event", listener);
+    managed.emitter.on(JOB_EVENT_CHANNEL.SSE, listener);
 
     const unsubscribe = () => {
       if (!active) return;
       active = false;
-      managed.emitter.off("event", listener);
+      managed.emitter.off(JOB_EVENT_CHANNEL.SSE, listener);
       managed.sseClients = Math.max(0, managed.sseClients - 1);
     };
 
-    return {
-      initialEvents,
-      isTerminal: false,
-      unsubscribe,
-    };
-  }
-
-  private appendLog(managed: ManagedJob, line: string) {
-    const formatted = `${new Date().toLocaleTimeString("id-ID")} · ${line}`;
-    managed.job.log.push(formatted);
-    if (managed.job.log.length > MAX_JOB_LOG_LINES) {
-      managed.job.log.shift();
-    }
-    this.publish(managed, {
-      event: "log",
-      data: { line: formatted },
-    });
+    return { initialEvents, isTerminal: false, unsubscribe };
   }
 
   private pumpQueue() {
@@ -369,124 +235,123 @@ export class JobManager {
     }
   }
 
-  private async executeManagedJob(managed: ManagedJob): Promise<void> {
+  private createRunContext(
+    managed: ManagedJob,
+    isInactive: () => boolean,
+  ): JobRunContext {
     const { job, abortController } = managed;
+    const historyLimit = this.limits.eventHistoryLimit;
 
-    const ctx: JobRunContext = {
+    return {
       signal: abortController.signal,
       setStatus: (status, progress) => {
-        if (isTerminalJobStatus(job.status) || abortController.signal.aborted) {
-          return;
-        }
+        if (isInactive()) return;
         job.status = status;
         job.progress = { ...progress };
-        this.publish(managed, {
-          event: "status",
-          data: {
-            status,
-            progress: { ...job.progress },
-          },
-        });
+        publishJobEvent(
+          managed,
+          { event: KOS_SSE_EVENT.STATUS, data: { status, progress: { ...job.progress } } },
+          historyLimit,
+        );
       },
       setProgress: (progress) => {
-        if (isTerminalJobStatus(job.status) || abortController.signal.aborted) {
-          return;
-        }
+        if (isInactive()) return;
         job.progress = { ...progress };
-        this.publish(managed, {
-          event: "progress",
-          data: {
-            progress: { ...job.progress },
-          },
-        });
+        publishJobEvent(
+          managed,
+          { event: KOS_SSE_EVENT.PROGRESS, data: { progress: { ...job.progress } } },
+          historyLimit,
+        );
       },
       upsertItem: (incoming, mode) => {
-        if (isTerminalJobStatus(job.status) || abortController.signal.aborted) {
-          return;
-        }
+        if (isInactive()) return;
         const index = job.items.findIndex((existing) => existing.id === incoming.id);
-        let resolvedMode: "found" | "updated";
+        let resolvedMode: KosSseItemMode;
         let merged: KosItem;
 
         if (index >= 0) {
           merged = { ...job.items[index], ...incoming };
           job.items[index] = merged;
-          resolvedMode = mode ?? "updated";
+          resolvedMode = mode ?? KOS_SSE_ITEM_MODE.UPDATED;
         } else {
           merged = { ...incoming };
           job.items.push(merged);
           job.items.sort((a, b) => a.distance - b.distance);
-          resolvedMode = mode ?? "found";
+          resolvedMode = mode ?? KOS_SSE_ITEM_MODE.FOUND;
         }
 
-        this.publish(managed, {
-          event: "item",
-          data: {
-            item: { ...merged },
-            mode: resolvedMode,
-            total: job.items.length,
+        publishJobEvent(
+          managed,
+          {
+            event: KOS_SSE_EVENT.ITEM,
+            data: { item: { ...merged }, mode: resolvedMode, total: job.items.length },
           },
-        });
+          historyLimit,
+        );
       },
       pushLog: (line) => {
-        if (isTerminalJobStatus(job.status) || abortController.signal.aborted) {
-          return;
-        }
-        this.appendLog(managed, line);
+        if (isInactive()) return;
+        appendJobLog(managed, line, historyLimit);
       },
     };
+  }
+
+  private async executeManagedJob(managed: ManagedJob): Promise<void> {
+    const { job, abortController } = managed;
+    const historyLimit = this.limits.eventHistoryLimit;
+    const isInactive = () =>
+      isTerminalJobStatus(job.status) || abortController.signal.aborted;
 
     try {
-      await this.runner(job, ctx);
-
-      if (isTerminalJobStatus(job.status) || abortController.signal.aborted) {
-        return;
-      }
+      await this.runner(job, this.createRunContext(managed, isInactive));
+      if (isInactive()) return;
 
       const finishedAt = Date.now();
-      job.status = "done";
+      job.status = KOS_JOB_STATUS.DONE;
       job.finishedAt = finishedAt;
       job.progress = {
-        phase: "done",
+        phase: KOS_JOB_STATUS.DONE,
         message: `Selesai — ${job.items.length} kosan`,
         done: job.items.length,
         total: job.items.length,
       };
-      this.appendLog(managed, "Selesai");
-      this.publish(managed, {
-        event: "done",
-        data: {
-          status: "done",
-          progress: { ...job.progress },
-          total: job.items.length,
-          finishedAt,
+      appendJobLog(managed, "Selesai", historyLimit);
+      publishJobEvent(
+        managed,
+        {
+          event: KOS_SSE_EVENT.DONE,
+          data: {
+            status: KOS_JOB_STATUS.DONE,
+            progress: { ...job.progress },
+            total: job.items.length,
+            finishedAt,
+          },
         },
-      });
+        historyLimit,
+      );
     } catch (error) {
-      if (isTerminalJobStatus(job.status) || abortController.signal.aborted) {
-        return;
-      }
+      if (isInactive()) return;
 
       const message = error instanceof Error ? error.message : String(error);
       const finishedAt = Date.now();
-      job.status = "error";
+      job.status = KOS_JOB_STATUS.ERROR;
       job.error = message;
       job.finishedAt = finishedAt;
-      job.progress = {
-        ...job.progress,
-        phase: "error",
-        message,
-      };
-      this.appendLog(managed, `Error: ${message}`);
-      this.publish(managed, {
-        event: "job_error",
-        data: {
-          status: "error",
-          error: message,
-          progress: { ...job.progress },
-          finishedAt,
+      job.progress = { ...job.progress, phase: KOS_JOB_STATUS.ERROR, message };
+      appendJobLog(managed, `Error: ${message}`, historyLimit);
+      publishJobEvent(
+        managed,
+        {
+          event: KOS_SSE_EVENT.JOB_ERROR,
+          data: {
+            status: KOS_JOB_STATUS.ERROR,
+            error: message,
+            progress: { ...job.progress },
+            finishedAt,
+          },
         },
-      });
+        historyLimit,
+      );
     } finally {
       this.activeJobIds.delete(job.id);
       this.pumpQueue();

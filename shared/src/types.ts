@@ -1,4 +1,4 @@
-/** Tipe data bersama untuk client & server Kost Finder. */
+/** Shared data types for the Kost Finder client and server. */
 
 export interface KosReview {
   author: string | null;
@@ -50,13 +50,25 @@ export interface KosProgress {
   seen?: number;
 }
 
-export type KosJobStatus =
-  | "queued"
-  | "searching"
-  | "enriching"
-  | "done"
-  | "error"
-  | "cancelled";
+/** Single Source of Truth for all kos search job lifecycle statuses. */
+export const KOS_JOB_STATUS = {
+  QUEUED: "queued",
+  SEARCHING: "searching",
+  ENRICHING: "enriching",
+  DONE: "done",
+  ERROR: "error",
+  CANCELLED: "cancelled",
+} as const;
+
+export type KosJobStatus = (typeof KOS_JOB_STATUS)[keyof typeof KOS_JOB_STATUS];
+
+/** Export formats supported by both client and server. */
+export const EXPORT_FORMAT = {
+  MD: "md",
+  JSON: "json",
+} as const;
+
+export type ExportFormat = (typeof EXPORT_FORMAT)[keyof typeof EXPORT_FORMAT];
 
 export interface KosJob {
   id: string;
@@ -81,6 +93,11 @@ export interface KosJobSummary {
   total: number;
 }
 
+/** Returns true if the job has reached a terminal (non-running) status. */
 export function isTerminalJobStatus(status: KosJobStatus): boolean {
-  return status === "done" || status === "error" || status === "cancelled";
+  return (
+    status === KOS_JOB_STATUS.DONE ||
+    status === KOS_JOB_STATUS.ERROR ||
+    status === KOS_JOB_STATUS.CANCELLED
+  );
 }

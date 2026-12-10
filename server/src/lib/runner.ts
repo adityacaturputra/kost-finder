@@ -1,20 +1,34 @@
-/** Menjalankan job kos-finder: pencarian inkremental lalu pengayaan detail. */
-import type { KosItem, KosJob, KosProgress } from "@kost-finder/shared";
-import { createPage, enrichItems, searchKos, serializeItem } from "./core.js";
+/** Run a kos-finder job: incremental search phase followed by detail enrichment. */
+import {
+  KOS_JOB_STATUS,
+  KOS_SSE_ITEM_MODE,
+  type KosItem,
+  type KosJob,
+  type KosProgress,
+} from "@kost-finder/shared";
 import { acquireBrowser, releaseBrowser } from "./browser.js";
+import { createPage, enrichItems, searchKos, serializeItem } from "./core.js";
+import { parseEnvInt } from "./env.js";
 import type { JobRunContext } from "./jobs.js";
 
+const RUNNER_PHASE = {
+  SEARCH: "search",
+  ENRICH: "enrich",
+} as const;
+
 function resolveEnrichConcurrency(env: NodeJS.ProcessEnv = process.env): number {
-  const parsed = Number(env.ENRICH_CONCURRENCY);
-  if (!Number.isFinite(parsed)) return 3;
-  return Math.min(6, Math.max(1, Math.floor(parsed)));
+  return parseEnvInt(env.ENRICH_CONCURRENCY, 3, 1, 6);
 }
 
-export const ENRICH_CONCURRENCY = resolveEnrichConcurrency();
+function isKosItemLike(value: unknown): value is KosItem {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  return typeof record.id === "string" && typeof record.name === "string";
+}
 
 function sanitizeProgress(raw: Record<string, unknown>): KosProgress {
   const progress: KosProgress = {
-    phase: String(raw.phase ?? "search"),
+    phase: String(raw.phase ?? RUNNER_PHASE.SEARCH),
     message: String(raw.message ?? ""),
   };
   if (typeof raw.done === "number") progress.done = raw.done;
@@ -29,8 +43,8 @@ function sanitizeProgress(raw: Record<string, unknown>): KosProgress {
 export async function runKosJob(job: KosJob, ctx: JobRunContext): Promise<void> {
   if (ctx.signal.aborted) return;
 
-  ctx.setStatus("searching", {
-    phase: "search",
+  ctx.setStatus(KOS_JOB_STATUS.SEARCHING, {
+    phase: RUNNER_PHASE.SEARCH,
     message: "Membuka Google Maps…",
   });
   ctx.pushLog("Job dimulai");
@@ -46,7 +60,7 @@ export async function runKosJob(job: KosJob, ctx: JobRunContext): Promise<void> 
   try {
     page = await createPage(browser);
 
-    // Fase 1 — pencarian (item langsung dikirim inkremental via onItem)
+    // Phase 1 — search (items are streamed incrementally via onItem)
     const items = await searchKos({
       page,
       origin: job.origin,
@@ -57,39 +71,34 @@ export async function runKosJob(job: KosJob, ctx: JobRunContext): Promise<void> 
         ctx.upsertItem(item, mode);
       },
       onProgress: (p) => {
-        const progress = sanitizeProgress(p);
-        ctx.setProgress(progress);
+        ctx.setProgress(sanitizeProgress(p));
         if (p.queryIndex && p.message) {
           ctx.pushLog(String(p.message));
         }
       },
     });
 
-    // Tutup tab pencarian SEBELUM Fase 2 membuka tab baru (hemat ~50% peak RAM).
+    // Close the search tab BEFORE Phase 2 opens new tabs (saves ~50% peak RAM).
     await page.close().catch(() => {});
     page = null;
 
     if (ctx.signal.aborted) return;
 
-    // Pastikan semua item hasil fase 1 tersinkron (jika belum dikirim lewat onItem)
     const serialized = items
       .map((item) => serializeItem(item))
       .sort((a, b) => a.distance - b.distance);
     for (const item of serialized) {
       if (!job.items.some((existing) => existing.id === item.id)) {
-        ctx.upsertItem(item, "found");
+        ctx.upsertItem(item, KOS_SSE_ITEM_MODE.FOUND);
       }
     }
 
     ctx.pushLog(`Pencarian selesai: ${serialized.length} kosan`);
+    if (serialized.length === 0) return;
 
-    if (serialized.length === 0) {
-      return;
-    }
-
-    // Fase 2 — pengayaan detail satu per satu (kirim delta item + progress)
-    ctx.setStatus("enriching", {
-      phase: "enrich",
+    // Phase 2 — detail enrichment one by one (emit item deltas + progress)
+    ctx.setStatus(KOS_JOB_STATUS.ENRICHING, {
+      phase: RUNNER_PHASE.ENRICH,
       message: "Mengambil detail kontak…",
       done: 0,
       total: serialized.length,
@@ -103,10 +112,9 @@ export async function runKosJob(job: KosJob, ctx: JobRunContext): Promise<void> 
       signal: ctx.signal,
       onProgress: (p) => {
         if (ctx.signal.aborted) return;
-        const progress = sanitizeProgress(p);
-        ctx.setProgress(progress);
-        if (p.item) {
-          ctx.upsertItem(p.item as KosItem, "updated");
+        ctx.setProgress(sanitizeProgress(p));
+        if (isKosItemLike(p.item)) {
+          ctx.upsertItem(p.item, KOS_SSE_ITEM_MODE.UPDATED);
         }
         const done = Number(p.done ?? 0);
         const total = Number(p.total ?? 0);

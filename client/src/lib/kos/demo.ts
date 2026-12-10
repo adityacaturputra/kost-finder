@@ -1,11 +1,34 @@
-/** Data contoh untuk preview UI tanpa scraping (akses lewat /demo). */
-import type { KosItem, KosJob, KosOrigin } from "@kost-finder/shared";
+/** Static sample data for UI previews without scraping (served at /demo). */
+import {
+  KOS_JOB_STATUS,
+  type KosItem,
+  type KosJob,
+  type KosOrigin,
+  type KosReview,
+} from "@kost-finder/shared";
 
 export const DEMO_ORIGIN: KosOrigin = {
   label: "Demo — XL Smart Tower / XL Center",
   lat: -6.2271005,
   lng: 106.8327166,
 };
+
+export const DEMO_REVIEWS: KosReview[] = [
+  {
+    author: "Salim Idrus",
+    rating: 5,
+    date: "4 bulan lalu",
+    meta: "Local Guide · 60 ulasan",
+    text: "Kos bersih, air lancar, dan lokasi dekat dengan kantor. Penjaga kosnya ramah.",
+  },
+  {
+    author: "Carene Miltea",
+    rating: 4,
+    date: "2 bulan lalu",
+    meta: "2 ulasan",
+    text: "Kamar nyaman dan wangi. Parkir motor agak sempit saat malam.",
+  },
+];
 
 function item(partial: Partial<KosItem> & { id: string; name: string }): KosItem {
   return {
@@ -32,17 +55,17 @@ function item(partial: Partial<KosItem> & { id: string; name: string }): KosItem
   };
 }
 
-/** Job siap-pakai untuk mode demo (tanpa scraping). */
+/** Ready-to-use job object for demo mode (no scraping required). */
 export function makeDemoJob(): KosJob {
   return {
     id: "demo",
     createdAt: 0,
-    status: "done",
+    status: KOS_JOB_STATUS.DONE,
     origin: DEMO_ORIGIN,
     maxDistance: 3000,
     queries: ["kos"],
     progress: {
-      phase: "done",
+      phase: KOS_JOB_STATUS.DONE,
       message: "Data contoh (demo)",
       done: DEMO_ITEMS.length,
       total: DEMO_ITEMS.length,

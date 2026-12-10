@@ -4,47 +4,22 @@ import express, {
   type Request,
   type Response,
 } from "express";
-import cors from "cors";
 import helmet from "helmet";
-import dotenv from "dotenv";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { KOS_API_PATHS } from "@kost-finder/shared";
 import { closeBrowser } from "./lib/browser.js";
+import {
+  CorsOriginError,
+  createCorsMiddleware,
+  isOriginAllowed,
+  normalizeOrigin,
+  parseFrontendOrigins,
+} from "./lib/cors.js";
+import { loadServerEnvironment } from "./lib/env.js";
 import { JobManager } from "./lib/jobs.js";
 import { runKosJob } from "./lib/runner.js";
 import { createKosRouter, type KosScraperService } from "./routes/kos.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-export function parseFrontendOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
-  const configuredOrigins = [env.FRONTEND_URL, env.FRONTEND_ORIGINS]
-    .flatMap((value) => String(value || "").split(","))
-    .map((value) => value.trim().replace(/\/+$/, ""))
-    .filter(Boolean);
-
-  if (configuredOrigins.length > 0) {
-    return Array.from(new Set(configuredOrigins));
-  }
-
-  return ["http://localhost:3000", "http://127.0.0.1:3000"];
-}
-
-export function loadServerEnvironment(): void {
-  const serverDir = path.resolve(__dirname, "..");
-  const repoRootDir = path.resolve(serverDir, "..");
-  const envCandidates = [
-    path.join(repoRootDir, ".env"),
-    path.join(serverDir, ".env"),
-  ];
-
-  for (const envFile of envCandidates) {
-    if (fs.existsSync(envFile)) {
-      dotenv.config({ path: envFile, override: false });
-    }
-  }
-}
+export { isOriginAllowed, loadServerEnvironment, parseFrontendOrigins };
 
 export interface CreateAppOptions {
   jobManager?: JobManager;
@@ -54,70 +29,27 @@ export interface CreateAppOptions {
   enableLogging?: boolean;
 }
 
-export function isOriginAllowed(
-  origin: string,
-  allowedPatterns: readonly string[],
-): boolean {
-  const normalized = origin.replace(/\/+$/, "");
-  for (const pattern of allowedPatterns) {
-    const cleanPattern = pattern.replace(/\/+$/, "");
-    if (cleanPattern === "*" || cleanPattern === normalized) {
-      return true;
-    }
-    if (cleanPattern.includes("*")) {
-      const escaped = cleanPattern
-        .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-        .replace(/\*/g, "[^/]+");
-      if (new RegExp(`^${escaped}$`).test(normalized)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 export function createApp(options: CreateAppOptions = {}): Express {
   loadServerEnvironment();
 
   const app: Express = express();
   const jobManager = options.jobManager ?? new JobManager({ runner: runKosJob });
   const allowedOrigins = (options.allowedOrigins ?? parseFrontendOrigins()).map(
-    (origin) => origin.replace(/\/+$/, ""),
+    normalizeOrigin,
   );
   const enableLogging =
     options.enableLogging ?? process.env.NODE_ENV !== "test";
 
-  app.use(
-    helmet({
-      crossOriginResourcePolicy: { policy: "cross-origin" },
-    }),
-  );
-
-  app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin || isOriginAllowed(origin, allowedOrigins)) {
-          callback(null, true);
-          return;
-        }
-        callback(new Error(`CORS blocked for origin: ${origin}`));
-      },
-      methods: ["GET", "POST", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Last-Event-ID"],
-      exposedHeaders: ["Content-Disposition"],
-      credentials: true,
-    }),
-  );
-
+  app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+  app.use(createCorsMiddleware(allowedOrigins));
   app.use(express.json({ limit: "10mb" }));
 
   if (enableLogging) {
     app.use((req: Request, res: Response, next: NextFunction) => {
       const start = Date.now();
       res.on("finish", () => {
-        const durationMs = Date.now() - start;
         console.log(
-          `[${new Date().toISOString()}] ${req.method} ${req.path} -> ${res.statusCode} (${durationMs}ms)`,
+          `[${new Date().toISOString()}] ${req.method} ${req.path} -> ${res.statusCode} (${Date.now() - start}ms)`,
         );
       });
       next();
@@ -134,9 +66,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
     });
   };
 
-  // Root `/` juga mengembalikan 200 OK untuk healthcheck Hugging Face Spaces Docker SDK.
+  // Root `/` also returns 200 OK for Hugging Face Spaces Docker SDK healthchecks.
   app.get("/", sendHealth);
-  app.get("/health", sendHealth);
+  app.get(KOS_API_PATHS.HEALTH, sendHealth);
 
   app.use(
     "/api/kos",
@@ -148,19 +80,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
   );
 
   app.use((req: Request, res: Response) => {
-    res.status(404).json({
-      success: false,
-      error: "Not found",
-      path: req.path,
-    });
+    res.status(404).json({ success: false, error: "Not found", path: req.path });
   });
 
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-    if (err.message.startsWith("CORS blocked")) {
-      res.status(403).json({
-        success: false,
-        error: err.message,
-      });
+    if (err instanceof CorsOriginError) {
+      res.status(err.statusCode).json({ success: false, error: err.message });
       return;
     }
 

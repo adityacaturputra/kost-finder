@@ -5,88 +5,26 @@ import {
   type Router as ExpressRouter,
 } from "express";
 import {
-  DEFAULT_QUERIES,
-  type KosItem,
-  type KosOrigin,
-} from "@kost-finder/shared";
-import { acquireBrowser, releaseBrowser } from "../lib/browser.js";
+  HTTP_ERROR_MESSAGES,
+  KOS_ROUTER_PATHS,
+  sendJsonError,
+  toErrorMessage,
+} from "../lib/http.js";
+import { JobCapacityError, type JobManager } from "../lib/jobs.js";
 import {
-  createPage,
-  geocodePlace,
-  readPlaceDetails,
-  readPlaceReviews,
-  renderMarkdown,
-  type GeocodeResult,
-  type KosDetails,
-  type KosReviewsResult,
-} from "../lib/core.js";
+  buildExportFile,
+  parseCreateJobBody,
+  parseDetailBody,
+  parseExportBody,
+  parseOriginFromMapsUrl,
+} from "../lib/kos-validators.js";
 import {
-  JobCapacityError,
-  SseLimitError,
-  type JobManager,
-  type SequencedSseEvent,
-} from "../lib/jobs.js";
+  createDefaultScraperService,
+  type KosScraperService,
+} from "../lib/scraper-service.js";
+import { SSE_CONFIG, streamJobSse } from "../lib/sse.js";
 
-export interface KosScraperService {
-  geocode: (query: string) => Promise<GeocodeResult | null>;
-  detail: (
-    url: string,
-    limit: number,
-  ) => Promise<{ details: KosDetails; reviews: KosReviewsResult }>;
-}
-
-export function createDefaultScraperService(): KosScraperService {
-  return {
-    async geocode(query: string) {
-      const browser = await acquireBrowser();
-      let page: Awaited<ReturnType<typeof createPage>> | null = null;
-      try {
-        page = await createPage(browser);
-        return await geocodePlace(page, query);
-      } finally {
-        await page?.close().catch(() => {});
-        releaseBrowser();
-      }
-    },
-    async detail(url: string, limit: number) {
-      const browser = await acquireBrowser();
-      let page: Awaited<ReturnType<typeof createPage>> | null = null;
-      try {
-        page = await createPage(browser);
-        const details = await readPlaceDetails(page, url);
-        const reviews = await readPlaceReviews(page, url, limit);
-        return { details, reviews };
-      } finally {
-        await page?.close().catch(() => {});
-        releaseBrowser();
-      }
-    },
-  };
-}
-
-/** Ekstrak koordinat dari URL Google Maps yang di-paste user. */
-function coordsFromMapsUrl(input: string) {
-  const bang = input.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
-  if (bang) return { lat: Number(bang[1]), lng: Number(bang[2]) };
-  const at = input.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
-  if (at) return { lat: Number(at[1]), lng: Number(at[2]) };
-  return null;
-}
-
-function writeSseEvent(res: Response, sequenced: SequencedSseEvent) {
-  if (res.writableEnded || res.destroyed) return;
-  res.write(
-    `id: ${sequenced.seq}\nevent: ${sequenced.event.event}\ndata: ${JSON.stringify(sequenced.event.data)}\n\n`,
-  );
-}
-
-function isTerminalSseEvent(eventName: SequencedSseEvent["event"]["event"]): boolean {
-  return (
-    eventName === "done" ||
-    eventName === "job_error" ||
-    eventName === "cancelled"
-  );
-}
+export { createDefaultScraperService, type KosScraperService };
 
 export interface CreateKosRouterOptions {
   jobManager: JobManager;
@@ -98,63 +36,30 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
   const router: ExpressRouter = Router();
   const { jobManager } = options;
   const scraper = options.scraper ?? createDefaultScraperService();
-  const heartbeatIntervalMs = options.heartbeatIntervalMs ?? 15_000;
+  const heartbeatIntervalMs =
+    options.heartbeatIntervalMs ?? SSE_CONFIG.DEFAULT_HEARTBEAT_MS;
 
-  /** Buat job pencarian baru; berjalan di background dengan antrean concurrency. */
-  router.post("/jobs", (req: Request, res: Response) => {
+  /** Create a new search job running in the background with concurrency queueing. */
+  router.post(KOS_ROUTER_PATHS.JOBS, (req: Request, res: Response) => {
     try {
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      const rawOrigin = (body.origin ?? {}) as Record<string, unknown>;
-      const lat = Number(rawOrigin.lat);
-      const lng = Number(rawOrigin.lng);
-
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-        res.status(400).json({
-          success: false,
-          error: "origin.lat / origin.lng tidak valid.",
-        });
+      const parsed = parseCreateJobBody(req.body);
+      if (!parsed.ok) {
+        sendJsonError(res, 400, parsed.error);
         return;
       }
-
-      const rawMaxDistance = Number(body.maxDistance ?? 5000);
-      const maxDistance = Number.isFinite(rawMaxDistance)
-        ? Math.min(Math.max(rawMaxDistance, 200), 50_000)
-        : 5000;
-
-      const queries = Array.isArray(body.queries)
-        ? body.queries.map((q) => String(q).trim()).filter(Boolean)
-        : DEFAULT_QUERIES;
-
-      const job = jobManager.createJob({
-        origin: {
-          label: String(rawOrigin.label ?? "Lokasi kustom"),
-          lat,
-          lng,
-        },
-        maxDistance,
-        queries: queries.length > 0 ? queries.slice(0, 15) : DEFAULT_QUERIES,
-      });
-
-      res.status(201).json({
-        success: true,
-        id: job.id,
-        job,
-      });
+      const job = jobManager.createJob(parsed.data);
+      res.status(201).json({ success: true, id: job.id, job });
     } catch (error) {
       if (error instanceof JobCapacityError) {
-        res.status(error.statusCode).json({
-          success: false,
-          error: error.message,
-        });
+        sendJsonError(res, error.statusCode, error.message);
         return;
       }
-      const message = error instanceof Error ? error.message : String(error);
-      res.status(500).json({ success: false, error: message });
+      sendJsonError(res, 500, toErrorMessage(error));
     }
   });
 
-  /** Daftar job terakhir (ringkas). */
-  router.get("/jobs", (_req: Request, res: Response) => {
+  /** List recent jobs (summary view). */
+  router.get(KOS_ROUTER_PATHS.JOBS, (_req: Request, res: Response) => {
     const jobs = jobManager.listJobs().map((job) => ({
       id: job.id,
       status: job.status,
@@ -166,21 +71,15 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
     res.json({ success: true, jobs });
   });
 
-  /** Snapshot status + hasil job (fallback non-SSE / debug). */
-  router.get("/jobs/:id", (req: Request, res: Response) => {
-    const id = String(req.params.id);
-    const job = jobManager.getJob(id);
-
+  /** Return full job status and items snapshot (non-SSE fallback / debug). */
+  router.get(KOS_ROUTER_PATHS.JOB_BY_ID, (req: Request, res: Response) => {
+    const job = jobManager.getJob(String(req.params.id));
     if (!job) {
-      res.status(404).json({
-        success: false,
-        error: "Job tidak ditemukan (mungkin sudah kedaluwarsa).",
-      });
+      sendJsonError(res, 404, HTTP_ERROR_MESSAGES.JOB_NOT_FOUND);
       return;
     }
 
     const withItems = req.query.items !== "0";
-
     res.json({
       success: true,
       job: {
@@ -200,163 +99,44 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
     });
   });
 
-  /** Batalkan job yang sedang antre atau berjalan. */
-  router.delete("/jobs/:id", (req: Request, res: Response) => {
-    const id = String(req.params.id);
-    const cancelled = jobManager.cancelJob(id);
+  /** Cancel a queued or running job. */
+  router.delete(KOS_ROUTER_PATHS.JOB_BY_ID, (req: Request, res: Response) => {
+    const cancelled = jobManager.cancelJob(String(req.params.id));
     if (!cancelled) {
-      res.status(404).json({
-        success: false,
-        error: "Job tidak ditemukan (mungkin sudah kedaluwarsa).",
-      });
+      sendJsonError(res, 404, HTTP_ERROR_MESSAGES.JOB_NOT_FOUND);
       return;
     }
+    res.json({ success: true, id: cancelled.id, status: cancelled.status });
+  });
 
-    res.json({
-      success: true,
-      id: cancelled.id,
-      status: cancelled.status,
+  /** Stream search progress and kos items incrementally via Server-Sent Events (SSE). */
+  router.get(KOS_ROUTER_PATHS.JOB_STREAM, (req: Request, res: Response) => {
+    streamJobSse(req, res, {
+      jobId: String(req.params.id),
+      jobManager,
+      heartbeatIntervalMs,
     });
   });
 
-  /** Stream progres & hasil kosan secara inkremental lewat Server-Sent Events (SSE). */
-  router.get("/jobs/:id/stream", (req: Request, res: Response) => {
-    const id = String(req.params.id);
-    const rawLastEventId =
-      req.header("last-event-id") ??
-      (typeof req.query.lastEventId === "string" ? req.query.lastEventId : undefined);
-    const parsedLastEventId =
-      rawLastEventId !== undefined && /^\d+$/.test(rawLastEventId.trim())
-        ? Number(rawLastEventId.trim())
-        : undefined;
-
-    let cleanedUp = false;
-    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-    let unsubscribe = () => {};
-
-    const cleanup = () => {
-      if (cleanedUp) return;
-      cleanedUp = true;
-      if (heartbeatTimer) {
-        clearInterval(heartbeatTimer);
-        heartbeatTimer = null;
-      }
-      unsubscribe();
-    };
-
-    const listener = (sequenced: SequencedSseEvent) => {
-      if (cleanedUp || res.writableEnded || res.destroyed) {
-        cleanup();
-        return;
-      }
-      writeSseEvent(res, sequenced);
-      if (isTerminalSseEvent(sequenced.event.event)) {
-        cleanup();
-        if (!res.writableEnded) {
-          res.end();
-        }
-      }
-    };
-
-    let subscription;
-    try {
-      subscription = jobManager.subscribe(id, listener, parsedLastEventId);
-    } catch (error) {
-      if (error instanceof SseLimitError) {
-        res.status(error.statusCode).json({
-          success: false,
-          error: error.message,
-        });
-        return;
-      }
-      throw error;
-    }
-
-    if (!subscription) {
-      res.status(404).json({
-        success: false,
-        error: "Job tidak ditemukan (mungkin sudah kedaluwarsa).",
-      });
-      return;
-    }
-
-    unsubscribe = subscription.unsubscribe;
-
-    res.status(200);
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders?.();
-    res.write("retry: 3000\n\n");
-
-    for (const initial of subscription.initialEvents) {
-      writeSseEvent(res, initial);
-    }
-
-    if (subscription.isTerminal) {
-      cleanup();
-      if (!res.writableEnded) {
-        res.end();
-      }
-      return;
-    }
-
-    heartbeatTimer = setInterval(() => {
-      if (cleanedUp || res.writableEnded || res.destroyed) {
-        cleanup();
-        return;
-      }
-      res.write(": heartbeat\n\n");
-    }, heartbeatIntervalMs);
-    heartbeatTimer.unref?.();
-
-    req.on("aborted", cleanup);
-    req.on("close", cleanup);
-    res.on("close", cleanup);
-    res.on("error", cleanup);
-  });
-
-  /** Cari koordinat lokasi acuan dari URL Google Maps atau nama tempat. */
-  router.post("/geocode", async (req: Request, res: Response) => {
+  /** Resolve reference origin coordinates from a Google Maps URL or place name. */
+  router.post(KOS_ROUTER_PATHS.GEOCODE, async (req: Request, res: Response) => {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const query = String(body.query ?? "").trim();
-
       if (!query) {
-        res.status(400).json({
-          success: false,
-          error: "Query tempat wajib diisi.",
-        });
+        sendJsonError(res, 400, HTTP_ERROR_MESSAGES.QUERY_REQUIRED);
         return;
       }
 
-      // 1) User paste URL Google Maps → ambil koordinat langsung tanpa browser.
-      if (/^https?:\/\//i.test(query)) {
-        const coords = coordsFromMapsUrl(query);
-        if (coords) {
-          const labelMatch = query.match(/\/maps\/place\/([^/@?]+)/);
-          res.json({
-            success: true,
-            origin: {
-              label: labelMatch
-                ? decodeURIComponent(labelMatch[1].replace(/\+/g, " "))
-                : "Lokasi dari URL",
-              lat: coords.lat,
-              lng: coords.lng,
-            },
-          });
-          return;
-        }
+      const directOrigin = parseOriginFromMapsUrl(query);
+      if (directOrigin) {
+        res.json({ success: true, origin: directOrigin });
+        return;
       }
 
-      // 2) Cari lewat Google Maps / Nominatim fallback.
       const found = await scraper.geocode(query);
       if (!found) {
-        res.status(404).json({
-          success: false,
-          error: "Tempat tidak ditemukan di Google Maps.",
-        });
+        sendJsonError(res, 404, HTTP_ERROR_MESSAGES.PLACE_NOT_FOUND);
         return;
       }
 
@@ -370,102 +150,42 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
         },
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      res.status(500).json({ success: false, error: message });
+      sendJsonError(res, 500, toErrorMessage(error));
     }
   });
 
-  /** Detail lengkap + ulasan untuk satu kosan (dipanggil saat user buka detail). */
-  router.post("/detail", async (req: Request, res: Response) => {
+  /** Fetch full place details and reviews for a single listing (on-demand). */
+  router.post(KOS_ROUTER_PATHS.DETAIL, async (req: Request, res: Response) => {
     try {
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      const url = String(body.url ?? "").trim();
-      const rawLimit = Number(body.limit ?? 8);
-      const limit = Number.isFinite(rawLimit)
-        ? Math.min(Math.max(Math.floor(rawLimit), 1), 20)
-        : 8;
-
-      if (!/^https?:\/\//i.test(url)) {
-        res.status(400).json({
-          success: false,
-          error: "url tidak valid.",
-        });
+      const parsed = parseDetailBody(req.body);
+      if (!parsed.ok) {
+        sendJsonError(res, 400, parsed.error);
         return;
       }
-
-      const { details, reviews } = await scraper.detail(url, limit);
-      res.json({
-        success: true,
-        details,
-        reviews,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      res.status(500).json({ success: false, error: message });
-    }
-  });
-
-  /** Export hasil pencarian ke Markdown atau JSON. */
-  router.post("/export", (req: Request, res: Response) => {
-    try {
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      const items = (Array.isArray(body.items) ? body.items : []) as KosItem[];
-      const format = body.format === "json" ? "json" : "md";
-      const origin = (body.origin ?? {
-        label: "Lokasi",
-        lat: 0,
-        lng: 0,
-      }) as KosOrigin;
-      const maxDistance = Number(body.maxDistance ?? 5000);
-
-      if (items.length === 0) {
-        res.status(400).json({
-          success: false,
-          error: "Tidak ada data untuk diexport.",
-        });
-        return;
-      }
-
-      const slug =
-        String(origin.label ?? "kos")
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "")
-          .slice(0, 40) || "kos";
-      const stamp = new Date().toISOString().slice(0, 10);
-
-      if (format === "json") {
-        const payload = {
-          generatedAt: new Date().toISOString(),
-          origin,
-          maxDistance,
-          total: items.length,
-          items,
-        };
-        res.setHeader("Content-Type", "application/json; charset=utf-8");
-        res.setHeader(
-          "Content-Disposition",
-          `attachment; filename="kos-${slug}-${stamp}.json"`,
-        );
-        res.send(JSON.stringify(payload, null, 2));
-        return;
-      }
-
-      const markdown = renderMarkdown(items, {
-        origin,
-        originLabel: origin.label,
-        maxDistance,
-      });
-
-      res.setHeader("Content-Type", "text/markdown; charset=utf-8");
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="kos-${slug}-${stamp}.md"`,
+      const { details, reviews } = await scraper.detail(
+        parsed.data.url,
+        parsed.data.limit,
       );
-      res.send(markdown);
+      res.json({ success: true, details, reviews });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      res.status(500).json({ success: false, error: message });
+      sendJsonError(res, 500, toErrorMessage(error));
+    }
+  });
+
+  /** Export search results as Markdown or JSON. */
+  router.post(KOS_ROUTER_PATHS.EXPORT, (req: Request, res: Response) => {
+    try {
+      const parsed = parseExportBody(req.body);
+      if (!parsed.ok) {
+        sendJsonError(res, 400, parsed.error);
+        return;
+      }
+      const file = buildExportFile(parsed.data);
+      res.setHeader("Content-Type", file.contentType);
+      res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+      res.send(file.content);
+    } catch (error) {
+      sendJsonError(res, 500, toErrorMessage(error));
     }
   });
 

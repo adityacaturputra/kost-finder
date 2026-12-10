@@ -1,20 +1,19 @@
-/** Singleton browser Puppeteer dengan idle auto-close & crash recovery. */
+/** Singleton Puppeteer browser manager with idle auto-close and crash recovery. */
 import { openBrowser, type ChromeBrowser } from "./core.js";
+import { isEnvFlagEnabled, parseEnvInt } from "./env.js";
 
 let browserPromise: Promise<ChromeBrowser> | null = null;
 let activeUsers = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
 function resolveIdleTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
-  if (env.IDLE_BROWSER_TIMEOUT_MS !== undefined) {
-    const parsed = Number(env.IDLE_BROWSER_TIMEOUT_MS);
-    if (Number.isFinite(parsed) && parsed >= 0) {
-      return Math.floor(parsed);
-    }
-  }
-  const lowMemory =
-    env.CHROME_LOW_MEMORY === "1" || env.CHROME_LOW_MEMORY === "true";
-  return lowMemory ? 90_000 : 0;
+  const defaultMs = isEnvFlagEnabled(env.CHROME_LOW_MEMORY) ? 90_000 : 0;
+  return parseEnvInt(
+    env.IDLE_BROWSER_TIMEOUT_MS,
+    defaultMs,
+    0,
+    1000 * 60 * 60,
+  );
 }
 
 function clearIdleTimer() {

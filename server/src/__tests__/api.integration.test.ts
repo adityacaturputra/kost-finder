@@ -365,7 +365,7 @@ describe("Server API & SSE Integration", () => {
       enableLogging: false,
     });
 
-    // Root `/` & `/health` (termasuk healthcheck Hugging Face Spaces)
+    // Root `/` & `/health` (including Hugging Face Spaces healthcheck)
     const rootHealth = await request(app).get("/");
     expect(rootHealth.status).toBe(200);
     expect(rootHealth.body.status).toBe("ok");

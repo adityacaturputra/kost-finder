@@ -14,6 +14,7 @@ export default defineConfig({
       "shared/src/**/*.test.ts",
       "server/src/**/*.test.ts",
       "client/src/**/*.test.ts",
+      "tools/kos-finder/**/*.test.mjs",
     ],
     exclude: ["**/node_modules/**", "**/dist/**", "**/.next/**"],
   },

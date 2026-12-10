@@ -1,32 +1,25 @@
 "use client";
 
+import { memo } from "react";
 import type { KosItem } from "@kost-finder/shared";
+import { formatDistance } from "@/lib/kos/format";
 import Stars from "./Stars";
 
-function formatDistance(meters: number) {
-  return meters < 1000
-    ? `${Math.round(meters)} m`
-    : `${(meters / 1000).toFixed(2)} km`;
-}
-
-export default function KosCard({
-  item,
-  active,
-  onSelect,
-  streaming = false,
-}: {
+interface KosCardProps {
   item: KosItem;
   active: boolean;
-  onSelect: () => void;
+  onSelect: (id: string) => void;
   streaming?: boolean;
-}) {
+}
+
+function KosCardBase({ item, active, onSelect, streaming = false }: KosCardProps) {
   const awaitingDetails = streaming && !item.enriched;
 
   return (
     <li>
       <button
         type="button"
-        onClick={onSelect}
+        onClick={() => onSelect(item.id)}
         className={`w-full rounded-2xl border bg-white p-4 text-left transition
           hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2
           focus-visible:ring-[var(--color-custom-blue)] ${
@@ -81,14 +74,14 @@ export default function KosCard({
             </span>
           )}
 
-          {item.whatsappLink ? (
+          {item.whatsappLink && (
             <span className="inline-flex items-center gap-1 rounded-lg bg-[#25d366]/15 px-2 py-1 text-[#127a3b]">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                 <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.2 1.2-1.7 1.2-.5.1-1 .1-1.7-.1-.4-.1-1-.3-1.7-.6-2.9-1.3-4.8-4.3-5-4.5-.1-.2-.9-1.2-.9-2.3 0-1.1.6-1.6.8-1.8.2-.2.5-.3.7-.3h.5c.2 0 .4 0 .6.5.2.5.7 1.8.8 1.9.1.2.1.3 0 .5-.1.2-.2.3-.4.5-.2.2-.4.4-.5.5-.2.2-.3.3-.1.6.2.4.9 1.5 1.9 2.4 1.3 1.2 2.2 1.5 2.5 1.6.2.1.4.1.6-.1.2-.2.7-.8.9-1.1.2-.3.4-.2.6-.1.2.1 1.5.7 1.7.8.2.1.4.2.4.3.1.2.1.6-.1 1.1z" />
               </svg>
               WhatsApp
             </span>
-          ) : null}
+          )}
 
           {item.website && (
             <span className="inline-flex items-center gap-1 rounded-lg bg-black/5 px-2 py-1 text-[var(--color-custom-dark-blue)]/70">
@@ -100,3 +93,6 @@ export default function KosCard({
     </li>
   );
 }
+
+const KosCard = memo(KosCardBase);
+export default KosCard;

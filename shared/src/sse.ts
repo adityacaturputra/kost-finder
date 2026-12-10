@@ -1,74 +1,13 @@
-import type { KosItem, KosJob, KosJobStatus, KosProgress } from "./types.js";
-
-export const MAX_JOB_LOG_LINES = 200;
-
-export type KosSseEventName =
-  | "snapshot"
-  | "status"
-  | "progress"
-  | "item"
-  | "log"
-  | "done"
-  | "job_error"
-  | "cancelled";
-
-export interface KosSseSnapshotPayload {
-  job: KosJob;
-}
-
-export interface KosSseStatusPayload {
-  status: KosJobStatus;
-  progress: KosProgress;
-  finishedAt?: number | null;
-}
-
-export interface KosSseProgressPayload {
-  progress: KosProgress;
-}
-
-export interface KosSseItemPayload {
-  item: KosItem;
-  mode: "found" | "updated";
-  total: number;
-}
-
-export interface KosSseLogPayload {
-  line: string;
-}
-
-export interface KosSseDonePayload {
-  status: "done";
-  progress: KosProgress;
-  total: number;
-  finishedAt: number;
-}
-
-export interface KosSseErrorPayload {
-  status: "error";
-  error: string;
-  progress: KosProgress;
-  finishedAt: number;
-}
-
-export interface KosSseCancelledPayload {
-  status: "cancelled";
-  progress: KosProgress;
-  finishedAt: number;
-}
-
-export type KosSseEvent =
-  | { event: "snapshot"; data: KosSseSnapshotPayload }
-  | { event: "status"; data: KosSseStatusPayload }
-  | { event: "progress"; data: KosSseProgressPayload }
-  | { event: "item"; data: KosSseItemPayload }
-  | { event: "log"; data: KosSseLogPayload }
-  | { event: "done"; data: KosSseDonePayload }
-  | { event: "job_error"; data: KosSseErrorPayload }
-  | { event: "cancelled"; data: KosSseCancelledPayload };
+import { KOS_JOB_STATUS, type KosItem, type KosJob } from "./types.js";
+import {
+  KOS_SSE_EVENT,
+  MAX_JOB_LOG_LINES,
+  type KosSseEvent,
+} from "./sse-contracts.js";
 
 /**
- * Gabungkan satu item kosan ke daftar secara immutable (dipakai client)
- * dengan menjaga urutan berdasarkan jarak terdekat.
+ * Merge a single kos item into the list immutably (used on the client)
+ * while maintaining ascending distance order.
  */
 export function upsertKosItemImmutable(
   items: readonly KosItem[],
@@ -91,14 +30,14 @@ export function upsertKosItemImmutable(
 }
 
 /**
- * Terapkan event SSE inkremental ke state KosJob di client tanpa mengganti
- * seluruh daftar item setiap kali ada pembaruan.
+ * Apply an incremental SSE event to client-side KosJob state without
+ * replacing the entire items list on every update.
  */
 export function applyKosSseEvent(
   current: KosJob | null,
   sseEvent: KosSseEvent,
 ): KosJob | null {
-  if (sseEvent.event === "snapshot") {
+  if (sseEvent.event === KOS_SSE_EVENT.SNAPSHOT) {
     return {
       ...sseEvent.data.job,
       items: [...sseEvent.data.job.items].sort((a, b) => a.distance - b.distance),
@@ -111,24 +50,24 @@ export function applyKosSseEvent(
   }
 
   switch (sseEvent.event) {
-    case "status":
+    case KOS_SSE_EVENT.STATUS:
       return {
         ...current,
         status: sseEvent.data.status,
         progress: sseEvent.data.progress,
         finishedAt: sseEvent.data.finishedAt ?? current.finishedAt,
       };
-    case "progress":
+    case KOS_SSE_EVENT.PROGRESS:
       return {
         ...current,
         progress: sseEvent.data.progress,
       };
-    case "item":
+    case KOS_SSE_EVENT.ITEM:
       return {
         ...current,
         items: upsertKosItemImmutable(current.items, sseEvent.data.item),
       };
-    case "log": {
+    case KOS_SSE_EVENT.LOG: {
       const nextLog = [...current.log, sseEvent.data.line];
       if (nextLog.length > MAX_JOB_LOG_LINES) {
         nextLog.splice(0, nextLog.length - MAX_JOB_LOG_LINES);
@@ -138,25 +77,25 @@ export function applyKosSseEvent(
         log: nextLog,
       };
     }
-    case "done":
+    case KOS_SSE_EVENT.DONE:
       return {
         ...current,
-        status: "done",
+        status: KOS_JOB_STATUS.DONE,
         progress: sseEvent.data.progress,
         finishedAt: sseEvent.data.finishedAt,
       };
-    case "job_error":
+    case KOS_SSE_EVENT.JOB_ERROR:
       return {
         ...current,
-        status: "error",
+        status: KOS_JOB_STATUS.ERROR,
         error: sseEvent.data.error,
         progress: sseEvent.data.progress,
         finishedAt: sseEvent.data.finishedAt,
       };
-    case "cancelled":
+    case KOS_SSE_EVENT.CANCELLED:
       return {
         ...current,
-        status: "cancelled",
+        status: KOS_JOB_STATUS.CANCELLED,
         progress: sseEvent.data.progress,
         finishedAt: sseEvent.data.finishedAt,
       };

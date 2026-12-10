@@ -1,9 +1,9 @@
 /**
- * Fungsi ekstraksi & normalisasi data dari Google Maps.
- * Semua fungsi murni (tanpa DOM/browser) supaya bisa dipakai CLI & webapp.
+ * Pure Google Maps data extraction and normalization helpers.
+ * Zero DOM/browser dependencies so they can be shared across CLI, server, and tests.
  */
 
-/** Normalisasi nomor telepon Indonesia ke format 08xx. */
+/** Normalize Indonesian phone numbers to `08xx` format. */
 export function normalizePhone(raw) {
   if (!raw) return null;
   const digits = String(raw).replace(/[^\d+]/g, "");
@@ -15,7 +15,7 @@ export function normalizePhone(raw) {
   return num;
 }
 
-/** Ambil nomor kontak dari teks bebas (kartu hasil pencarian). */
+/** Extract a contact phone number from free-form search card text. */
 export function phoneFromText(text) {
   if (!text) return null;
   const matches = text.match(/(?:\+62|62|0)\s?8[1-9][\d\s-]{6,12}\d/g) ?? [];
@@ -26,13 +26,13 @@ export function phoneFromText(text) {
   return null;
 }
 
-/** Nomor WhatsApp (format 62…) — hanya untuk nomor seluler 08xx. */
+/** Convert an Indonesian mobile `08xx` number to WhatsApp `62…` format. */
 export function toWhatsApp(phone) {
   if (!phone || !phone.startsWith("08")) return null;
   return `62${phone.slice(1)}`;
 }
 
-/** Normalisasi link WhatsApp yang tersimpan di field "website" Google Maps. */
+/** Normalize WhatsApp links stored in Google Maps' "website" field. */
 export function normalizeWhatsAppUrl(raw) {
   if (!raw) return null;
   if (!/wa\.me|api\.whatsapp\.com|whatsapp:/i.test(raw)) return null;
@@ -42,7 +42,7 @@ export function normalizeWhatsAppUrl(raw) {
     .trim();
 }
 
-/** Koordinat tempat dari URL Google Maps (!3d<lat>!4d<lng>) atau @lat,lng. */
+/** Extract place coordinates from a Google Maps URL (`!3d<lat>!4d<lng>` or `@lat,lng`). */
 export function coordsFromUrl(url) {
   if (!url) return null;
   const bang = url.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
@@ -52,13 +52,13 @@ export function coordsFromUrl(url) {
   return null;
 }
 
-/** Kunci unik tempat (untuk dedupe antar kata kunci). */
+/** Derive a unique deduplication key for a place across queries. */
 export function placeKey(url) {
   const m = String(url).match(/\/maps\/place\/([^/@?]+)/);
   return m ? decodeURIComponent(m[1]).toLowerCase() : String(url).toLowerCase();
 }
 
-/** ID stabil Google Maps (hex ftid) dari URL, kalau ada. */
+/** Extract Google Maps' stable hex ftid identifier from a URL, if present. */
 export function placeFtid(url) {
   const m = String(url).match(/!1s(0x[0-9a-f]+:0x[0-9a-f]+)/i);
   return m ? m[1] : null;
@@ -68,7 +68,7 @@ export function cleanName(name) {
   return String(name || "").replace(/\s+/g, " ").trim();
 }
 
-/** Baris alamat dari teks kartu hasil pencarian. */
+/** Extract the address line from a Google Maps search card text block. */
 export function addressFromCard(cardText) {
   if (!cardText) return null;
   const lines = String(cardText)
@@ -78,7 +78,7 @@ export function addressFromCard(cardText) {
   return lines.find((line) => /^(jl\.?|jln\.?|jalan)\b/i.test(line)) ?? null;
 }
 
-/** Kategori tempat dari kartu hasil Google Maps (mis. "Kos-kosan"). */
+/** Extract the place category from a Google Maps search card (e.g., "Kos-kosan"). */
 export function categoryFromCard(cardText, name) {
   if (!cardText) return null;
   const lines = String(cardText)
@@ -92,7 +92,7 @@ export function categoryFromCard(cardText, name) {
   return line ? (line.split("·")[0] || "").trim() : null;
 }
 
-/** Apakah tempat ini benar-benar kosan (bukan hotel/tower/kantor)? */
+/** Returns true if a listing looks like a boarding house (kos) rather than a hotel/office. */
 export function looksLikeKos(row) {
   const haystack = `${row.name ?? ""} ${row.category ?? ""}`.toLowerCase();
   return /kos|kost|asrama|rumah sewa|penginapan|guest house|hostel|wisma|kamar sewa/.test(
@@ -100,7 +100,7 @@ export function looksLikeKos(row) {
   );
 }
 
-/** Rapikan string alamat dari Google Maps. */
+/** Clean and normalize an address string returned by Google Maps. */
 export function formatAddress(raw) {
   if (!raw) return null;
   const out = String(raw)
@@ -111,7 +111,7 @@ export function formatAddress(raw) {
   return out || null;
 }
 
-/** Kecamatan dari string alamat Google Maps. */
+/** Extract the subdistrict (kecamatan) name from a Google Maps address string. */
 export function areaFromAddress(address) {
   if (!address) return null;
   const match =
@@ -120,7 +120,7 @@ export function areaFromAddress(address) {
   return match ? match[1].trim().replace(/[.,]$/, "") : null;
 }
 
-/** Rating (mis. "4,7") dari teks bebas. */
+/** Parse a numeric rating (e.g., "4,7") from free-form text. */
 export function parseRating(text) {
   if (!text) return null;
   const m = String(text).match(/(\d(?:[.,]\d)?)\s*(?:\(\d+\))?/);
@@ -129,7 +129,7 @@ export function parseRating(text) {
   return Number.isFinite(value) && value >= 1 && value <= 5 ? value : null;
 }
 
-/** Jumlah ulasan (mis. "4,7(128)" atau "Ulasan (128)") dari teks. */
+/** Parse review count (e.g., "4,7(128)" or "Ulasan (128)") from text. */
 export function parseReviewCount(text) {
   if (!text) return null;
   const paren = String(text).match(/\((\d[\d.,]*)\)/);
@@ -140,7 +140,7 @@ export function parseReviewCount(text) {
   return null;
 }
 
-/** Bersihkan URL tempat (buang query string). */
+/** Strip query parameters from a Google Maps place URL. */
 export function cleanPlaceUrl(url) {
   return String(url || "").split("?")[0];
 }

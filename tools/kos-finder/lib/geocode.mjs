@@ -1,11 +1,11 @@
 /**
- * Geocoding hybrid:
- * 1) Google Maps (hasil teratas) — untuk nama tempat bisnis.
- * 2) Nominatim/OpenStreetMap — untuk nama wilayah (kecamatan, kelurahan, kota).
+ * Hybrid geocoding:
+ * 1) Google Maps (top result) — for named places and businesses.
+ * 2) Nominatim/OpenStreetMap — for administrative regions (subdistricts, cities).
  */
 const UA_NOMINATIM = "kos-finder/1.0 (personal project; local usage)";
 
-/** Geocoding via Nominatim (OpenStreetMap). */
+/** Geocode a location query via Nominatim (OpenStreetMap). */
 export async function nominatimGeocode(query) {
   const url =
     "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=id&q=" +

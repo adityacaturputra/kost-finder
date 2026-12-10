@@ -1,6 +1,6 @@
-/** Utilitas geometri & format jarak. */
+/** Geometry and distance formatting utilities. */
 
-/** Jarak dua koordinat dalam meter (formula haversine). */
+/** Compute distance between two coordinates in meters using the haversine formula. */
 export function haversineMeters(lat1, lng1, lat2, lng2) {
   const R = 6371000;
   const toRad = (deg) => (deg * Math.PI) / 180;
@@ -12,14 +12,14 @@ export function haversineMeters(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-/** Format jarak: "850 m" atau "1.24 km". */
+/** Format distance as `"850 m"` or `"1.24 km"`. */
 export function formatDistance(meters) {
   if (!Number.isFinite(meters)) return "-";
   if (meters < 1000) return `${Math.round(meters)} m`;
   return `${(meters / 1000).toFixed(2)} km`;
 }
 
-/** Apakah koordinat berada di dalam bounding box. */
+/** Returns true if a coordinate lies inside the given bounding box. */
 export function inBbox(lat, lng, bbox) {
   return (
     lat <= bbox.north &&

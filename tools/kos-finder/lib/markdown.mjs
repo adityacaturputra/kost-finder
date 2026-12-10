@@ -1,6 +1,6 @@
 /**
- * Render daftar kosan menjadi laporan Markdown.
- * Dipakai CLI (dan bisa dipakai webapp untuk export).
+ * Render kos listings into a Markdown report.
+ * Shared by the CLI and server export endpoint.
  */
 import { formatDistance } from "./geo.mjs";
 import { areaFromAddress, formatAddress } from "./extract.mjs";
@@ -23,7 +23,7 @@ function ratingCell(item) {
 }
 
 /**
- * @param {Array<object>} rows daftar kosan (sudah terurut)
+ * @param {Array<object>} rows sorted kos listings
  * @param {{origin: {lat:number,lng:number}, originLabel?: string, maxDistance: number}} meta
  */
 export function renderMarkdown(rows, meta) {

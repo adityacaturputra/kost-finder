@@ -1,36 +1,95 @@
 declare module "kos-finder/pipeline" {
-  export function searchKos(options: Record<string, unknown>): Promise<unknown[]>;
-  export function enrichItems(options: Record<string, unknown>): Promise<unknown[]>;
-  export function serializeItem<T>(item: T): T;
-  export function whatsappLink(item: unknown): string | null;
+  import type { Browser, Page } from "puppeteer-core";
+  import type { KosItem, KosOrigin, KosSseItemMode } from "@kost-finder/shared";
+
+  export type ProgressHandler = (progress: Record<string, unknown>) => void;
+  export type ItemHandler = (item: KosItem, mode: KosSseItemMode) => void;
+
+  export interface SearchOptions {
+    page: Page;
+    origin: KosOrigin;
+    queries: readonly string[];
+    zoom?: number;
+    maxDistance?: number;
+    includeNonKos?: boolean;
+    bbox?: unknown;
+    onProgress?: ProgressHandler;
+    onItem?: ItemHandler;
+    signal?: AbortSignal;
+  }
+
+  export interface EnrichOptions {
+    browser: Browser;
+    items: KosItem[];
+    limit?: number;
+    concurrency?: number;
+    onProgress?: ProgressHandler;
+    signal?: AbortSignal;
+  }
+
+  export function searchKos(options: SearchOptions): Promise<KosItem[]>;
+  export function enrichItems(options: EnrichOptions): Promise<KosItem[]>;
+  export function serializeItem(item: KosItem): KosItem;
+  export function whatsappLink(item: KosItem): string | null;
 }
 
 declare module "kos-finder/scraper" {
   import type { Browser, Page } from "puppeteer-core";
+  import type { KosReview } from "@kost-finder/shared";
+
+  export interface KosDetails {
+    name: string | null;
+    phone: string | null;
+    address: string | null;
+    website: string | null;
+    whatsapp: string | null;
+    rating: number | null;
+    reviewCount: number | null;
+    category: string | null;
+    priceRange: string | null;
+    plusCode: string | null;
+    hours: string | null;
+    photoCount: string | null;
+    waChecked: boolean;
+  }
+
+  export interface KosReviewsResult {
+    rating: number | null;
+    reviewCount: number | null;
+    reviews: KosReview[];
+  }
+
+  export interface GeocodeResult {
+    label: string;
+    lat: number;
+    lng: number;
+    url: string;
+    address: string | null;
+  }
+
   export function resolveChromePath(explicitPath?: string): Promise<string>;
   export function openBrowser(options?: {
     chromePath?: string;
     headless?: boolean;
   }): Promise<Browser>;
   export function createPage(browser: Browser): Promise<Page>;
-  export function readPlaceDetails(
-    page: Page,
-    url: string,
-  ): Promise<Record<string, unknown>>;
+  export function readPlaceDetails(page: Page, url: string): Promise<KosDetails>;
   export function readPlaceReviews(
     page: Page,
     url: string,
     limit?: number,
-  ): Promise<Record<string, unknown>>;
+  ): Promise<KosReviewsResult>;
   export function geocodePlace(
     page: Page,
     query: string,
-  ): Promise<Record<string, unknown> | null>;
+  ): Promise<GeocodeResult | null>;
 }
 
 declare module "kos-finder/markdown" {
+  import type { KosItem } from "@kost-finder/shared";
+
   export function renderMarkdown(
-    rows: unknown[],
+    rows: readonly KosItem[],
     meta: {
       origin: { lat: number; lng: number };
       originLabel?: string;
@@ -39,23 +98,6 @@ declare module "kos-finder/markdown" {
   ): string;
 }
 
-declare module "kos-finder/constants" {
-  export const DEFAULT_QUERIES: string[];
-  export const QUERY_PRESETS: string[];
-  export const DEFAULT_ORIGIN: { label: string; lat: number; lng: number };
-  export function bboxAround(
-    lat: number,
-    lng: number,
-    radiusMeters: number,
-  ): { north: number; south: number; west: number; east: number };
-}
-
-declare module "kos-finder/geo" {
-  export function formatDistance(meters: number): string;
-  export function haversineMeters(
-    lat1: number,
-    lng1: number,
-    lat2: number,
-    lng2: number,
-  ): number;
+declare module "kos-finder/extract" {
+  export function coordsFromUrl(url: string): { lat: number; lng: number } | null;
 }

@@ -1,58 +1,37 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { KOS_API_PATHS } from "@kost-finder/shared";
 import { buildBackendApiUrl } from "@/lib/backend-url";
+import {
+  SERVER_STATUS,
+  isWakeableHttpStatus,
+  parseHealthPayload,
+  type ServerHealthInfo,
+  type ServerStatus,
+} from "./server-status";
 
-export type ServerStatus = "checking" | "waking" | "online" | "offline";
-
-export interface ServerHealthInfo {
-  status: string;
-  service?: string;
-  activeJobs?: number;
-  queuedJobs?: number;
-  latencyMs?: number;
-}
+export {
+  SERVER_STATUS,
+  isWakeableHttpStatus,
+  parseHealthPayload,
+  type ServerHealthInfo,
+  type ServerStatus,
+};
 
 export interface UseServerStatusOptions {
-  /** Nonaktifkan polling pada mode demo statis. */
+  /** Disable polling in static demo mode. */
   enabled?: boolean;
-  /** Jeda periodic check saat koneksi SSE sedang aktif. */
+  /** Pause periodic checks while an SSE stream is active. */
   paused?: boolean;
-  /** Batas percobaan saat menyalakan server dari sleep (cold start). */
+  /** Maximum retries while waking the server from sleep (cold start). */
   maxWakeAttempts?: number;
-  /** Jeda antar percobaan saat waking (ms). */
+  /** Delay between wake-up attempts in ms. */
   wakeIntervalMs?: number;
-  /** Interval cek ulang saat server sudah aktif (ms). */
+  /** Re-check interval while the server is online in ms. */
   pollIntervalMs?: number;
-  /** Timeout per request /health (ms). */
+  /** Timeout per `/health` request in ms. */
   requestTimeoutMs?: number;
-}
-
-export function isWakeableHttpStatus(statusCode: number): boolean {
-  return statusCode === 502 || statusCode === 503 || statusCode === 504;
-}
-
-export function parseHealthPayload(
-  statusCode: number,
-  body: unknown,
-  latencyMs: number,
-): ServerHealthInfo | null {
-  if (statusCode < 200 || statusCode >= 300 || !body || typeof body !== "object") {
-    return null;
-  }
-  const record = body as Record<string, unknown>;
-  if (record.status !== "ok") {
-    return null;
-  }
-  return {
-    status: "ok",
-    service: typeof record.service === "string" ? record.service : undefined,
-    activeJobs:
-      typeof record.activeJobs === "number" ? record.activeJobs : undefined,
-    queuedJobs:
-      typeof record.queuedJobs === "number" ? record.queuedJobs : undefined,
-    latencyMs,
-  };
 }
 
 export function useServerStatus(options: UseServerStatusOptions = {}) {
@@ -65,7 +44,7 @@ export function useServerStatus(options: UseServerStatusOptions = {}) {
     requestTimeoutMs = 8_000,
   } = options;
 
-  const [status, setStatus] = useState<ServerStatus>("checking");
+  const [status, setStatus] = useState<ServerStatus>(SERVER_STATUS.CHECKING);
   const [attempt, setAttempt] = useState(0);
   const [health, setHealth] = useState<ServerHealthInfo | null>(null);
   const [wakeCycle, setWakeCycle] = useState(0);
@@ -84,15 +63,13 @@ export function useServerStatus(options: UseServerStatusOptions = {}) {
 
       const startedAt = Date.now();
       try {
-        const response = await fetch(buildBackendApiUrl("/health"), {
+        const response = await fetch(buildBackendApiUrl(KOS_API_PATHS.HEALTH), {
           method: "GET",
           cache: "no-store",
           signal: controller.signal,
         });
         const latencyMs = Date.now() - startedAt;
-        if (!response.ok) {
-          return null;
-        }
+        if (!response.ok) return null;
         const data = await response.json().catch(() => null);
         return parseHealthPayload(response.status, data, latencyMs);
       } catch {
@@ -123,8 +100,13 @@ export function useServerStatus(options: UseServerStatusOptions = {}) {
       if (cancelled) return;
 
       if (currentAttempt === 0) {
-        setStatus(isManualWake ? "waking" : "checking");
-        setAttempt(isManualWake ? 1 : 0);
+        if (isManualWake) {
+          setStatus(SERVER_STATUS.WAKING);
+          setAttempt(1);
+        } else if (statusRef.current !== SERVER_STATUS.ONLINE) {
+          setStatus(SERVER_STATUS.CHECKING);
+          setAttempt(0);
+        }
       }
 
       const result = await probeOnce(loopAbort.signal);
@@ -132,7 +114,7 @@ export function useServerStatus(options: UseServerStatusOptions = {}) {
 
       if (result) {
         setHealth(result);
-        setStatus("online");
+        setStatus(SERVER_STATUS.ONLINE);
         setAttempt(0);
 
         if (!paused) {
@@ -154,7 +136,7 @@ export function useServerStatus(options: UseServerStatusOptions = {}) {
       const nextAttempt = currentAttempt + 1;
       if (nextAttempt <= maxWakeAttempts) {
         setHealth(null);
-        setStatus("waking");
+        setStatus(SERVER_STATUS.WAKING);
         setAttempt(nextAttempt);
         clearTimer();
         timer = setTimeout(() => {
@@ -164,19 +146,18 @@ export function useServerStatus(options: UseServerStatusOptions = {}) {
       }
 
       setHealth(null);
-      setStatus("offline");
+      setStatus(SERVER_STATUS.OFFLINE);
       setAttempt(0);
     };
 
-    const isManualWake = wakeCycle > 0;
-    void runCheck(0, isManualWake);
+    void runCheck(0, wakeCycle > 0);
 
     const handleVisibilityChange = () => {
       if (
         !cancelled &&
         !paused &&
         document.visibilityState === "visible" &&
-        statusRef.current === "online"
+        statusRef.current === SERVER_STATUS.ONLINE
       ) {
         clearTimer();
         void runCheck(0, false);
@@ -210,22 +191,15 @@ export function useServerStatus(options: UseServerStatusOptions = {}) {
   }, []);
 
   const markOnline = useCallback(() => {
-    setStatus("online");
+    setStatus(SERVER_STATUS.ONLINE);
     setAttempt(0);
   }, []);
 
   const markWaking = useCallback(() => {
-    if (statusRef.current !== "waking") {
+    if (statusRef.current !== SERVER_STATUS.WAKING) {
       setWakeCycle((count) => count + 1);
     }
   }, []);
 
-  return {
-    status,
-    attempt,
-    health,
-    wakeUp,
-    markOnline,
-    markWaking,
-  };
+  return { status, attempt, health, wakeUp, markOnline, markWaking };
 }

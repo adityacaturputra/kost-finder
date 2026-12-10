@@ -127,7 +127,7 @@ A maintainable monorepo maintains clear boundaries across workspaces and layers:
 ## 🧹 8. Code Cleanliness & Verification
 
 - **Self-Documenting Code**: Choose descriptive, unambiguous identifiers (`filteredKosItems`, `handleCancelJob`, `buildBackendUrl`).
-- **JSDoc on Public Modules**: Add concise JSDoc comments explaining parameters, return types, and contracts on exported helpers and shared types.
+- **English-Only Code Comments & JSDoc**: Write all inline comments (`//`, `/* ... */`) and JSDoc comments in clear, concise **English** (keeping user-facing Indonesian UI strings unchanged). Add concise JSDoc explaining parameters, return types, and contracts on exported helpers and shared types.
 - **Zero-Warning Builds & Green Checks**:
   Before finalizing any feature or refactor, run the relevant monorepo checks and ensure exit code 0:
   ```bash
