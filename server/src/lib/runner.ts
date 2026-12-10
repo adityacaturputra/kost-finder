@@ -65,6 +65,10 @@ export async function runKosJob(job: KosJob, ctx: JobRunContext): Promise<void> 
       },
     });
 
+    // Tutup tab pencarian SEBELUM Fase 2 membuka tab baru (hemat ~50% peak RAM).
+    await page.close().catch(() => {});
+    page = null;
+
     if (ctx.signal.aborted) return;
 
     // Pastikan semua item hasil fase 1 tersinkron (jika belum dikirim lewat onItem)

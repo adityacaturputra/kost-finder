@@ -218,14 +218,52 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
                 setError(data.job.error);
               }
             } else {
-              setError(
+              const message =
                 data?.error ??
-                  "Koneksi streaming ke server terputus. Pastikan server berjalan.",
+                "Koneksi streaming ke server terputus. Pastikan server berjalan.";
+              setError(message);
+              markWaking();
+              setJob((current) =>
+                current && !isTerminalJobStatus(current.status)
+                  ? {
+                      ...current,
+                      status: "error",
+                      error: message,
+                      finishedAt: Date.now(),
+                      progress: {
+                        ...current.progress,
+                        phase: "error",
+                        message:
+                          current.items.length > 0
+                            ? "Koneksi terputus (hasil parsial tetap tersimpan di bawah)"
+                            : "Koneksi ke server terputus",
+                      },
+                    }
+                  : current,
               );
             }
           } catch {
-            setError(
-              "Koneksi streaming ke server terputus. Pastikan server berjalan.",
+            const message =
+              "Koneksi streaming ke server terputus. Pastikan server berjalan.";
+            setError(message);
+            markWaking();
+            setJob((current) =>
+              current && !isTerminalJobStatus(current.status)
+                ? {
+                    ...current,
+                    status: "error",
+                    error: message,
+                    finishedAt: Date.now(),
+                    progress: {
+                      ...current.progress,
+                      phase: "error",
+                      message:
+                        current.items.length > 0
+                          ? "Koneksi terputus (hasil parsial tetap tersimpan di bawah)"
+                          : "Koneksi ke server terputus",
+                    },
+                  }
+                : current,
             );
           } finally {
             setRunning(false);
@@ -242,7 +280,7 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
     return () => {
       closeStream("closed");
     };
-  }, [streamJobId]);
+  }, [streamJobId, markWaking]);
 
   const resolveOrigin = useCallback(async () => {
     if (!originQuery.trim()) return;

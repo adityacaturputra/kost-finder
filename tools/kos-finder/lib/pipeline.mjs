@@ -257,13 +257,25 @@ export async function enrichItems({
   }
 
   const workerCount = Math.max(1, Math.min(concurrency, total || 1));
+  const lowMemory =
+    process.env.CHROME_LOW_MEMORY === "1" ||
+    process.env.CHROME_LOW_MEMORY === "true";
+  const recycleEvery = lowMemory ? 8 : 0;
 
   const runWorker = async () => {
     let page = await createPage(browser);
+    let handledOnPage = 0;
     try {
       while (queue.length > 0 && !signal?.aborted) {
         const item = queue.shift();
         if (!item) break;
+
+        if (recycleEvery > 0 && handledOnPage >= recycleEvery) {
+          await withTimeout(page.close(), 5000, null).catch(() => {});
+          if (signal?.aborted) break;
+          page = await createPage(browser);
+          handledOnPage = 0;
+        }
 
         const details = await withTimeout(
           readPlaceDetails(page, item.url),
@@ -277,9 +289,11 @@ export async function enrichItems({
           await withTimeout(page.close(), 5000, null).catch(() => {});
           if (signal?.aborted) break;
           page = await createPage(browser);
+          handledOnPage = 0;
         } else {
           applyDetails(item, details);
           if (details.phone || details.whatsapp) found += 1;
+          handledOnPage += 1;
         }
 
         done += 1;

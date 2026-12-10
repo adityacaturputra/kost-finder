@@ -13,6 +13,8 @@ services:
         value: "1"
       - key: CHROME_LOW_MEMORY
         value: "1"
+      - key: CHROME_MAX_SCROLLS
+        value: "16"
       - key: IDLE_BROWSER_TIMEOUT_MS
         value: "90000"
       - key: MAX_CONCURRENT_JOBS
@@ -22,6 +24,6 @@ services:
       - key: ENRICH_CONCURRENCY
         value: "1"
       - key: NODE_OPTIONS
-        value: --max-old-space-size=200
+        value: --max-old-space-size=128
       - key: FRONTEND_ORIGINS
         sync: false

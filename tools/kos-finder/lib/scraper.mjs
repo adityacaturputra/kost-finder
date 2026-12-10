@@ -53,9 +53,17 @@ function isLowMemoryMode() {
   );
 }
 
-const BLOCKED_RESOURCE_TYPES = new Set(["image", "media", "font"]);
+function resolveMaxScrolls() {
+  const configured = Number(process.env.CHROME_MAX_SCROLLS);
+  if (Number.isFinite(configured) && configured >= 3 && configured <= 60) {
+    return Math.floor(configured);
+  }
+  return isLowMemoryMode() ? 16 : 45;
+}
+
+const BLOCKED_RESOURCE_TYPES = new Set(["image", "media", "font", "manifest"]);
 const BLOCKED_URL_RE =
-  /(\/maps\/vt\?|khms\d*\.google|lh\d\.googleusercontent\.com|streetviewpixels-pa\.googleapis\.com|ggpht\.com)/i;
+  /(\/maps\/vt\?|khms\d*\.google|lh\d\.googleusercontent\.com|streetviewpixels-pa\.googleapis\.com|ggpht\.com|gstatic\.com\/images|maps\.gstatic\.com\/mapfiles|doubleclick\.net|google-analytics\.com)/i;
 
 /** Buka browser headless. */
 export async function openBrowser({ chromePath, headless = true } = {}) {
@@ -84,17 +92,24 @@ export async function openBrowser({ chromePath, headless = true } = {}) {
 
   if (lowMemory) {
     args.push(
+      "--disable-webgl",
+      "--disable-webgl2",
+      "--disable-3d-apis",
+      "--disable-software-rasterizer",
       "--disable-accelerated-2d-canvas",
       "--disable-extensions",
       "--disable-background-networking",
       "--disable-background-timer-throttling",
       "--disable-renderer-backgrounding",
       "--disable-sync",
+      "--disable-features=Translate,BackForwardCache,AcceptCHFrame,MediaRouter,OptimizationHints",
       "--metrics-recording-only",
       "--mute-audio",
+      "--disk-cache-size=1",
+      "--media-cache-size=1",
       "--no-zygote",
       "--renderer-process-limit=1",
-      "--js-flags=--max-old-space-size=256",
+      "--js-flags=--max-old-space-size=160",
     );
   }
 
@@ -241,7 +256,8 @@ export async function collectFromQuery(
 
   let previous = 0;
   let stable = 0;
-  for (let i = 0; i < 45; i += 1) {
+  const maxScrolls = resolveMaxScrolls();
+  for (let i = 0; i < maxScrolls; i += 1) {
     if (signal?.aborted) break;
 
     await page.evaluate(() => {
