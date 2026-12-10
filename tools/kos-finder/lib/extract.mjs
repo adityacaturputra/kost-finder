@@ -140,7 +140,25 @@ export function parseReviewCount(text) {
   return null;
 }
 
-/** Strip query parameters from a Google Maps place URL. */
+/** Strip tracking query params from a Google Maps place URL while preserving identity params (`cid`, `q`, `query_place_id`, `ftid`). */
 export function cleanPlaceUrl(url) {
-  return String(url || "").split("?")[0];
+  const raw = String(url || "");
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    const hasIdentityQuery =
+      parsed.searchParams.has("cid") ||
+      parsed.searchParams.has("q") ||
+      parsed.searchParams.has("query_place_id") ||
+      parsed.searchParams.has("ftid");
+    if (hasIdentityQuery) {
+      for (const tracking of ["g_mp", "entry", "g_ep"]) {
+        parsed.searchParams.delete(tracking);
+      }
+      return parsed.toString();
+    }
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return raw.split("?")[0];
+  }
 }

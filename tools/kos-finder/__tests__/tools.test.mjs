@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { GoogleMapsBlockedError } from "../lib/browser-launch.mjs";
 import { parseCliArgs } from "../lib/cli-args.mjs";
 import { sleep, withTimeout } from "../lib/constants.mjs";
-import { coordsFromUrl, looksLikeKos, normalizePhone } from "../lib/extract.mjs";
+import {
+  cleanPlaceUrl,
+  coordsFromUrl,
+  looksLikeKos,
+  normalizePhone,
+} from "../lib/extract.mjs";
+import { simplifyIndonesianAddress } from "../lib/geocode.mjs";
 import { createKosItem, mergeCardIntoItem, serializeItem } from "../lib/item-model.mjs";
 import { normalizePlaceDetails } from "../lib/maps-place.mjs";
 import { dedupeReviews } from "../lib/maps-reviews.mjs";
@@ -87,5 +94,20 @@ describe("tools/kos-finder pure utilities", () => {
     expect(coordsFromUrl(item.url)).toEqual({ lat: -6.2, lng: 106.8 });
     expect(normalizePhone("+62 857-1234-5678")).toBe("085712345678");
     expect(looksLikeKos({ name: "Kos Putri Melati", category: "Rumah kos" })).toBe(true);
+    expect(
+      cleanPlaceUrl("https://maps.google.com/?cid=123456789&g_mp=abc"),
+    ).toBe("https://maps.google.com/?cid=123456789");
+    expect(
+      cleanPlaceUrl("https://www.google.com/maps/place/?q=place_id:ChIJ123&entry=ttu"),
+    ).toBe("https://www.google.com/maps/place/?q=place_id%3AChIJ123");
+    expect(
+      cleanPlaceUrl("https://www.google.com/maps/place/Kos+Mawar/@-6.2,106.8,17z?entry=ttu"),
+    ).toBe("https://www.google.com/maps/place/Kos+Mawar/@-6.2,106.8,17z");
+    expect(
+      simplifyIndonesianAddress(
+        "Jl. Anggrek III Buntu No.1, RT.19/RW.2, Kuningan, Karet Kuningan, Setiabudi",
+      ),
+    ).toBe("Jl. Anggrek III Buntu, Kuningan, Karet Kuningan, Setiabudi");
+    expect(new GoogleMapsBlockedError().name).toBe("GoogleMapsBlockedError");
   });
 });

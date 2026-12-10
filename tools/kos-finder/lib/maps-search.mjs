@@ -2,7 +2,12 @@
  * Google Maps search feed scraping (scrolling and card extraction).
  */
 import { sleep } from "./constants.mjs";
-import { dismissConsent, isLowMemoryMode } from "./browser-launch.mjs";
+import {
+  GoogleMapsBlockedError,
+  dismissConsent,
+  isBlocked,
+  isLowMemoryMode,
+} from "./browser-launch.mjs";
 import {
   addressFromCard,
   categoryFromCard,
@@ -14,7 +19,8 @@ import {
 } from "./extract.mjs";
 
 const FEED_SELECTOR = 'div[role="feed"]';
-const FEED_ANCHOR_SELECTOR = 'div[role="feed"] a[href*="/maps/place/"]';
+const PLACE_ANCHOR_SELECTOR =
+  'div[role="feed"] a[href*="/maps/place/"], div[role="main"] a[href*="/maps/place/"]';
 
 export function resolveMaxScrolls(env = process.env) {
   const configured = Number(env.CHROME_MAX_SCROLLS);
@@ -45,20 +51,46 @@ export function mapRawCards(cards) {
 }
 
 export async function readFeedCards(page) {
-  const cards = await page.$$eval(FEED_ANCHOR_SELECTOR, (anchors) =>
-    anchors.map((anchor) => {
+  const cards = await page.$$eval(PLACE_ANCHOR_SELECTOR, (anchors) => {
+    const seen = new Set();
+    const rows = [];
+    for (const anchor of anchors) {
+      const href = anchor.href || "";
+      if (!href || seen.has(href)) continue;
+      seen.add(href);
       const card =
         anchor.closest('div[role="feed"] > div') ??
+        anchor.closest('div[role="article"]') ??
         anchor.closest("div") ??
         anchor.parentElement;
-      return {
+      rows.push({
         name: (anchor.getAttribute("aria-label") || "").trim(),
-        url: anchor.href,
+        url: href,
         cardText: card ? card.innerText.trim() : "",
-      };
-    }),
-  );
+      });
+    }
+    return rows;
+  });
   return mapRawCards(cards);
+}
+
+/** Extract a single card when Google Maps redirects directly to a single place page. */
+async function readDirectPlaceCard(page) {
+  const href = page.url();
+  if (!href.includes("/maps/place/")) return [];
+  const raw = await page
+    .evaluate((pageUrl) => {
+      const name = (document.querySelector("h1")?.textContent || "").trim();
+      if (!name || /^(hasil|results)$/i.test(name)) return null;
+      const main = document.querySelector('div[role="main"]');
+      return {
+        name,
+        url: pageUrl,
+        cardText: main ? main.innerText.trim() : document.body.innerText.trim(),
+      };
+    }, href)
+    .catch(() => null);
+  return raw ? mapRawCards([raw]) : [];
 }
 
 /** Scroll the search feed until exhausted, then return all extracted place cards. */
@@ -80,12 +112,38 @@ export async function collectFromQuery(
   if (signal?.aborted) return [];
   await dismissConsent(page);
   if (signal?.aborted) return [];
+  if (await isBlocked(page)) {
+    throw new GoogleMapsBlockedError();
+  }
 
-  const hasFeed = await page
-    .waitForSelector(FEED_SELECTOR, { timeout: 20000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!hasFeed || signal?.aborted) return [];
+  const readyState = await page
+    .waitForFunction(
+      (feedSel, anchorSel) => {
+        if (document.querySelector(feedSel) || document.querySelector(anchorSel)) {
+          return "feed";
+        }
+        if (location.href.includes("/maps/place/") && document.querySelector("h1")) {
+          return "place";
+        }
+        return false;
+      },
+      { timeout: 20000, polling: 250 },
+      FEED_SELECTOR,
+      PLACE_ANCHOR_SELECTOR,
+    )
+    .then((handle) => handle.jsonValue())
+    .catch(() => null);
+
+  if (signal?.aborted) return [];
+  if (!readyState) {
+    if (await isBlocked(page)) {
+      throw new GoogleMapsBlockedError();
+    }
+    return [];
+  }
+  if (readyState === "place") {
+    return readDirectPlaceCard(page);
+  }
 
   let previous = 0;
   let stable = 0;
@@ -101,7 +159,7 @@ export async function collectFromQuery(
     await sleep(1100, signal);
     if (signal?.aborted) break;
 
-    const count = await page.$$eval(FEED_ANCHOR_SELECTOR, (els) => els.length);
+    const count = await page.$$eval(PLACE_ANCHOR_SELECTOR, (els) => els.length);
     if (count === previous) {
       stable += 1;
       if (stable >= 3) break;

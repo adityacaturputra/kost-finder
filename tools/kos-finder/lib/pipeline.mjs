@@ -2,6 +2,7 @@
  * High-level scraping pipeline: search -> filter -> detail enrichment.
  * Shared by the CLI and Express server so both behave identically.
  */
+import { GoogleMapsBlockedError } from "./browser-launch.mjs";
 import { bboxAround, sleep } from "./constants.mjs";
 import { enrichItems } from "./enrich.mjs";
 import { cleanName, coordsFromUrl, looksLikeKos, placeKey } from "./extract.mjs";
@@ -122,6 +123,9 @@ export async function searchKos({
       }
     } catch (error) {
       if (signal?.aborted) break;
+      if (error instanceof GoogleMapsBlockedError) {
+        throw error;
+      }
       onProgress({
         ...progressBase,
         message: `Gagal mencari "${query}": ${error.message}`,

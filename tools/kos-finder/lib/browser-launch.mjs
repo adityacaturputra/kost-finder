@@ -37,7 +37,24 @@ const LOW_MEMORY_FLAGS = [
   "--js-flags=--max-old-space-size=160",
 ];
 
-const CONSENT_LABELS = ["Terima semua", "Accept all", "Setuju", "I agree"];
+const CONSENT_LABELS = [
+  "Terima semua",
+  "Accept all",
+  "Setuju",
+  "I agree",
+  "Reject all",
+  "Tolak semua",
+];
+
+/** Error thrown when Google Maps serves a CAPTCHA / bot-block page to the scraper. */
+export class GoogleMapsBlockedError extends Error {
+  constructor(
+    message = "Google Maps membatasi akses scraper (CAPTCHA / unusual traffic). Gunakan mode Google Maps API atau coba lagi beberapa saat lagi.",
+  ) {
+    super(message);
+    this.name = "GoogleMapsBlockedError";
+  }
+}
 
 /** Returns true when low-memory mode is enabled via `CHROME_LOW_MEMORY`. */
 export function isLowMemoryMode(env = process.env) {
@@ -126,26 +143,41 @@ export async function createPage(browser) {
   }
 }
 
-/** Dismiss the Google cookie/consent dialog if present. */
+/** Dismiss the Google cookie/consent dialog if present and wait for redirect to settle. */
 export async function dismissConsent(page) {
-  if (!page.url().includes("consent")) {
+  const onConsentPage = page.url().includes("consent.google");
+  if (!onConsentPage) {
     const hasDialog = await page
-      .$('button[aria-label*="Terima"], button[aria-label*="Accept"]')
+      .$('button[aria-label*="Terima"], button[aria-label*="Accept"], form[action*="consent"]')
       .catch(() => null);
     if (!hasDialog) return;
   }
   for (const label of CONSENT_LABELS) {
     const clicked = await page
       .evaluate((text) => {
-        const button = [...document.querySelectorAll("button")].find((el) =>
-          (el.textContent || "").toLowerCase().includes(text.toLowerCase()),
-        );
+        const candidates = [
+          ...document.querySelectorAll('button, input[type="submit"]'),
+        ];
+        const button = candidates.find((el) => {
+          const content = (
+            el.textContent ||
+            el.getAttribute("aria-label") ||
+            el.getAttribute("value") ||
+            ""
+          ).toLowerCase();
+          return content.includes(text.toLowerCase());
+        });
         if (!button) return false;
         button.click();
         return true;
       }, label)
       .catch(() => false);
     if (clicked) {
+      if (onConsentPage) {
+        await page
+          .waitForNavigation({ waitUntil: "domcontentloaded", timeout: 8000 })
+          .catch(() => {});
+      }
       await sleep(1000);
       return;
     }
@@ -154,6 +186,10 @@ export async function dismissConsent(page) {
 
 /** Detect Google Maps bot-block or CAPTCHA pages. */
 export async function isBlocked(page) {
+  const url = page.url().toLowerCase();
+  if (url.includes("/sorry/") || url.includes("google.com/sorry")) {
+    return true;
+  }
   return page
     .evaluate(() => {
       const text = (document.body.innerText || "").toLowerCase();

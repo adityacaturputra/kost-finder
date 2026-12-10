@@ -5,8 +5,22 @@
  */
 const UA_NOMINATIM = "kos-finder/1.0 (personal project; local usage)";
 
-/** Geocode a location query via Nominatim (OpenStreetMap). */
-export async function nominatimGeocode(query) {
+/**
+ * Strip Indonesian RT/RW and building-number noise that often causes OSM/Nominatim
+ * lookups to return zero matches on full street addresses.
+ */
+export function simplifyIndonesianAddress(query) {
+  const cleaned = String(query || "")
+    .replace(/\bRT\.?\s*\d+\s*\/?\s*RW\.?\s*\d+\b/gi, "")
+    .replace(/\bNo\.?\s*[A-Za-z0-9/-]+\b/gi, "")
+    .replace(/\s*,\s*,+/g, ",")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^,\s*|,\s*$/g, "")
+    .trim();
+  return cleaned && cleaned !== String(query || "").trim() ? cleaned : null;
+}
+
+async function queryNominatimOnce(query) {
   const url =
     "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=id&q=" +
     encodeURIComponent(query);
@@ -35,4 +49,14 @@ export async function nominatimGeocode(query) {
   } catch {
     return null;
   }
+}
+
+/** Geocode a location query via Nominatim (OpenStreetMap), with Indonesian address cleanup fallback. */
+export async function nominatimGeocode(query) {
+  const direct = await queryNominatimOnce(query);
+  if (direct) return direct;
+
+  const simplified = simplifyIndonesianAddress(query);
+  if (!simplified) return null;
+  return queryNominatimOnce(simplified);
 }

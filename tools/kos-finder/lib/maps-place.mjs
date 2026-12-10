@@ -2,7 +2,7 @@
  * Single-place detail scraping and origin geocoding via Google Maps / Nominatim.
  */
 import { sleep } from "./constants.mjs";
-import { dismissConsent } from "./browser-launch.mjs";
+import { dismissConsent, isBlocked } from "./browser-launch.mjs";
 import {
   addressFromCard,
   cleanPlaceUrl,
@@ -149,13 +149,38 @@ export async function geocodePlace(page, query) {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
   await dismissConsent(page);
 
-  const ok = await page
-    .waitForSelector('div[role="feed"] a[href*="/maps/place/"]', { timeout: 15000 })
-    .then(() => true)
-    .catch(() => false);
+  if (await isBlocked(page)) {
+    return nominatimGeocode(query);
+  }
 
-  if (ok) {
-    await sleep(700);
+  // Wait for EITHER a search results feed OR a direct single-place redirect (`/maps/place/...` + h1).
+  // This avoids a 15-second hang whenever Google Maps resolves directly to one exact place.
+  const outcome = await page
+    .waitForFunction(
+      () => {
+        if (document.querySelector('div[role="feed"] a[href*="/maps/place/"]')) {
+          return "feed";
+        }
+        const href = location.href;
+        const hasPlaceCoords =
+          /!3d-?\d+\.\d+!4d-?\d+\.\d+/.test(href) ||
+          /@-?\d+\.\d+,-?\d+\.\d+/.test(href);
+        const h1Text = (document.querySelector("h1")?.textContent || "").trim();
+        const isDirectPlace =
+          href.includes("/maps/place/") &&
+          hasPlaceCoords &&
+          Boolean(h1Text) &&
+          !/^(hasil|results)$/i.test(h1Text);
+        if (isDirectPlace) return "place";
+        return false;
+      },
+      { timeout: 15000, polling: 200 },
+    )
+    .then((handle) => handle.jsonValue())
+    .catch(() => null);
+
+  if (outcome === "feed") {
+    await sleep(500);
     const first = await page.evaluate(() => {
       const anchor = document.querySelector(
         'div[role="feed"] a[href*="/maps/place/"]',
@@ -185,15 +210,26 @@ export async function geocodePlace(page, query) {
 
   const urlCoords = coordsFromUrl(page.url());
   if (urlCoords) {
-    const label = await page
-      .evaluate(() => document.querySelector("h1")?.textContent?.trim() || null)
-      .catch(() => null);
+    const meta = await page
+      .evaluate(() => {
+        const h1 = (document.querySelector("h1")?.textContent || "").trim();
+        const addrEl = document.querySelector('[data-item-id="address"]');
+        const address = addrEl
+          ? (addrEl.getAttribute("aria-label") || addrEl.textContent || "").trim()
+          : null;
+        return {
+          label: h1 && !/^(hasil|results)$/i.test(h1) ? h1 : null,
+          address,
+        };
+      })
+      .catch(() => ({ label: null, address: null }));
+
     return {
-      label: label || query,
+      label: meta.label || query,
       lat: urlCoords.lat,
       lng: urlCoords.lng,
       url: page.url(),
-      address: null,
+      address: formatAddress(meta.address),
     };
   }
 
