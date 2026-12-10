@@ -10,6 +10,7 @@ export interface KosReview {
 
 export interface KosItem {
   id: string;
+  placeId?: string | null;
   name: string;
   url: string;
   lat: number;
@@ -62,6 +63,40 @@ export const KOS_JOB_STATUS = {
 
 export type KosJobStatus = (typeof KOS_JOB_STATUS)[keyof typeof KOS_JOB_STATUS];
 
+/** Single Source of Truth for data providers supported by the server. */
+export const KOS_PROVIDER = {
+  SCRAPER: "scraper",
+  GMAPS_API: "gmaps_api",
+} as const;
+
+export type KosProviderId = (typeof KOS_PROVIDER)[keyof typeof KOS_PROVIDER];
+
+/** Runtime host serving a given data provider. */
+export const KOS_PROVIDER_RUNTIME = {
+  NEXTJS: "nextjs",
+  SERVER: "server",
+} as const;
+
+export type KosProviderRuntime =
+  (typeof KOS_PROVIDER_RUNTIME)[keyof typeof KOS_PROVIDER_RUNTIME];
+
+export interface KosProviderDescriptor {
+  id: KosProviderId;
+  available: boolean;
+  runtime?: KosProviderRuntime;
+  reason?: string;
+}
+
+export interface KosProvidersInfo {
+  defaultProvider: KosProviderId;
+  providers: Record<KosProviderId, KosProviderDescriptor>;
+}
+
+/** Type guard for validating incoming provider identifiers. */
+export function isKosProviderId(value: unknown): value is KosProviderId {
+  return value === KOS_PROVIDER.SCRAPER || value === KOS_PROVIDER.GMAPS_API;
+}
+
 /** Export formats supported by both client and server. */
 export const EXPORT_FORMAT = {
   MD: "md",
@@ -74,6 +109,7 @@ export interface KosJob {
   id: string;
   createdAt: number;
   status: KosJobStatus;
+  provider?: KosProviderId;
   origin: KosOrigin;
   maxDistance: number;
   queries: string[];
@@ -87,6 +123,7 @@ export interface KosJob {
 export interface KosJobSummary {
   id: string;
   status: KosJobStatus;
+  provider?: KosProviderId;
   createdAt: number;
   origin: KosOrigin;
   maxDistance: number;

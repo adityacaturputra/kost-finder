@@ -56,7 +56,25 @@ describe("server validators and SSE helpers", () => {
     });
     expect(detail).toEqual({
       ok: true,
-      data: { url: "https://www.google.com/maps/place/Test", limit: 20 },
+      data: {
+        url: "https://www.google.com/maps/place/Test",
+        placeId: undefined,
+        limit: 20,
+        provider: undefined,
+      },
+    });
+    const detailByPlaceId = parseDetailBody({
+      placeId: "ChIJ-123",
+      provider: "gmaps_api",
+    });
+    expect(detailByPlaceId).toEqual({
+      ok: true,
+      data: {
+        url: undefined,
+        placeId: "ChIJ-123",
+        limit: 8,
+        provider: "gmaps_api",
+      },
     });
   });
 

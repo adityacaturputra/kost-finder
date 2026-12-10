@@ -4,9 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   DEFAULT_ORIGIN,
+  KOS_PROVIDER,
+  KOS_PROVIDER_RUNTIME,
   UI_PRESET_QUERIES,
   type ExportFormat,
   type KosOrigin,
+  type KosProviderId,
 } from "@kost-finder/shared";
 import { ServerWakingError, downloadKosExport, geocodeOrigin } from "@/lib/kos/api";
 import { DEFAULT_SELECTED_QUERIES, RADIUS_LIMITS } from "@/lib/kos/constants";
@@ -14,6 +17,11 @@ import { DEMO_ORIGIN, makeDemoJob } from "@/lib/kos/demo";
 import { useKosFilters } from "@/lib/kos/use-kos-filters";
 import { useKosJob } from "@/lib/kos/use-kos-job";
 import { useKosReviews } from "@/lib/kos/use-kos-reviews";
+import {
+  mergeProvidersInfo,
+  useNextProviders,
+} from "@/lib/kos/use-next-providers";
+import { SERVER_STATUS } from "@/lib/kos/server-status";
 import { useServerStatus } from "@/lib/kos/use-server-status";
 import JobProgress from "./JobProgress";
 import KosResultsLayout from "./KosResultsLayout";
@@ -36,6 +44,7 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
   const [selectedQueries, setSelectedQueries] = useState<string[]>([
     ...DEFAULT_SELECTED_QUERIES,
   ]);
+  const [manualProvider, setManualProvider] = useState<KosProviderId | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const geocodeAbortRef = useRef<AbortController | null>(null);
 
@@ -87,8 +96,28 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
     serverCallbacksRef.current = { markOnline, markWaking };
   }, [markOnline, markWaking]);
 
+  const nextGmaps = useNextProviders({ enabled: !demo });
+  const providersInfo = useMemo(
+    () => mergeProvidersInfo(nextGmaps, backendHealth?.providers),
+    [nextGmaps, backendHealth?.providers],
+  );
+  const activeProvider: KosProviderId = useMemo(() => {
+    if (manualProvider) {
+      const descriptor = providersInfo?.providers[manualProvider];
+      if (!descriptor || descriptor.available) return manualProvider;
+    }
+    return providersInfo?.defaultProvider ?? KOS_PROVIDER.SCRAPER;
+  }, [manualProvider, providersInfo]);
+  const activeRuntime =
+    providersInfo?.providers[activeProvider]?.runtime ?? KOS_PROVIDER_RUNTIME.SERVER;
+  const reviewProvider = job?.provider ?? activeProvider;
+  const reviewRuntime =
+    providersInfo?.providers[reviewProvider]?.runtime ?? KOS_PROVIDER_RUNTIME.SERVER;
+
   const { reviewCache, loadingReviews, loadReviews, resetReviews } = useKosReviews({
     isDemo: demo,
+    provider: reviewProvider,
+    runtime: reviewRuntime,
     onError: setError,
   });
 
@@ -107,9 +136,13 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
     setResolving(true);
     setError(null);
     try {
-      const resolved = await geocodeOrigin(originQuery, controller.signal);
+      const resolved = await geocodeOrigin(
+        originQuery,
+        { provider: activeProvider, runtime: activeRuntime },
+        controller.signal,
+      );
       if (controller.signal.aborted) return;
-      markOnline();
+      if (activeRuntime !== KOS_PROVIDER_RUNTIME.NEXTJS) markOnline();
       setOrigin(resolved);
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -121,7 +154,7 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
         setResolving(false);
       }
     }
-  }, [originQuery, markOnline, markWaking, setError]);
+  }, [originQuery, activeProvider, activeRuntime, markOnline, markWaking, setError]);
 
   const toggleQuery = useCallback((query: string) => {
     setSelectedQueries((current) =>
@@ -131,11 +164,29 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
     );
   }, []);
 
+  const handleLoadReviewsViaScraper = useCallback(
+    (item: Parameters<typeof loadReviews>[0]) => {
+      void loadReviews(item, {
+        provider: KOS_PROVIDER.SCRAPER,
+        runtime: KOS_PROVIDER_RUNTIME.SERVER,
+      });
+    },
+    [loadReviews],
+  );
+
   const handleStartSearch = useCallback(() => {
     setSelectedId(null);
     resetReviews();
-    void startSearch(origin, radius, selectedQueries);
-  }, [origin, radius, resetReviews, selectedQueries, startSearch]);
+    void startSearch(origin, radius, selectedQueries, activeProvider, activeRuntime);
+  }, [
+    origin,
+    radius,
+    resetReviews,
+    selectedQueries,
+    activeProvider,
+    activeRuntime,
+    startSearch,
+  ]);
 
   const handleExport = useCallback(
     async (format: ExportFormat) => {
@@ -146,12 +197,13 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
           origin: job.origin,
           maxDistance: job.maxDistance,
           format,
+          preferLocal: activeRuntime === KOS_PROVIDER_RUNTIME.NEXTJS,
         });
       } catch (err) {
         setError(err instanceof Error ? err.message : "Gagal export data");
       }
     },
-    [job, setError],
+    [job, activeRuntime, setError],
   );
 
   return (
@@ -200,6 +252,9 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
         presetQueries={UI_PRESET_QUERIES}
         selectedQueries={selectedQueries}
         toggleQuery={toggleQuery}
+        provider={activeProvider}
+        onProviderChange={setManualProvider}
+        providersInfo={providersInfo}
         onSubmit={handleStartSearch}
         running={running}
         error={error}
@@ -244,6 +299,9 @@ export default function KosExplorer({ demo = false }: { demo?: boolean }) {
           reviewCache={reviewCache}
           loadingReviews={loadingReviews}
           onLoadReviews={loadReviews}
+          provider={reviewProvider}
+          canFallbackToScraper={!demo && backendStatus === SERVER_STATUS.ONLINE}
+          onLoadReviewsViaScraper={handleLoadReviewsViaScraper}
         />
       )}
 

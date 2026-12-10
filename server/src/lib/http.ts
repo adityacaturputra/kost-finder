@@ -13,9 +13,10 @@ export const KOS_ROUTER_PATHS = {
 export const HTTP_ERROR_MESSAGES = {
   JOB_NOT_FOUND: "Job tidak ditemukan (mungkin sudah kedaluwarsa).",
   INVALID_ORIGIN: "origin.lat / origin.lng tidak valid.",
+  INVALID_PROVIDER: "Provider tidak valid (gunakan 'gmaps_api' atau 'scraper').",
   QUERY_REQUIRED: "Query tempat wajib diisi.",
   PLACE_NOT_FOUND: "Tempat tidak ditemukan di Google Maps.",
-  INVALID_URL: "url tidak valid.",
+  INVALID_URL: "url atau placeId tidak valid.",
   EMPTY_EXPORT: "Tidak ada data untuk diexport.",
 } as const;
 

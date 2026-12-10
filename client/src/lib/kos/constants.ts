@@ -1,4 +1,35 @@
 /** Client UI constants and configuration for the kos search feature. */
+import { KOS_PROVIDER, type KosProviderId } from "@kost-finder/shared";
+
+export interface ProviderOptionMeta {
+  readonly id: KosProviderId;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly badge: string;
+  readonly description: string;
+}
+
+export const PROVIDER_OPTIONS: readonly ProviderOptionMeta[] = [
+  {
+    id: KOS_PROVIDER.GMAPS_API,
+    label: "Google Maps API",
+    shortLabel: "Maps API",
+    badge: "Cepat",
+    description: "Places API (New) · super cepat, hemat RAM, maks 5 ulasan",
+  },
+  {
+    id: KOS_PROVIDER.SCRAPER,
+    label: "Scraper Biasa",
+    shortLabel: "Scraper",
+    badge: "Gratis",
+    description: "Browser Puppeteer · tanpa kuota API, ulasan lebih lengkap",
+  },
+];
+
+export const PROVIDER_SHORT_LABELS: Record<KosProviderId, string> = {
+  [KOS_PROVIDER.GMAPS_API]: "Google Maps API",
+  [KOS_PROVIDER.SCRAPER]: "Scraper",
+};
 
 export interface OriginPreset {
   readonly label: string;

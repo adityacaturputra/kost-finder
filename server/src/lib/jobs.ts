@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
   KOS_JOB_STATUS,
+  KOS_PROVIDER,
   KOS_SSE_EVENT,
   KOS_SSE_ITEM_MODE,
   isTerminalJobStatus,
@@ -101,6 +102,7 @@ export class JobManager {
       id: randomUUID(),
       createdAt: Date.now(),
       status: KOS_JOB_STATUS.QUEUED,
+      provider: input.provider ?? KOS_PROVIDER.SCRAPER,
       origin: { ...input.origin },
       maxDistance: input.maxDistance,
       queries: [...input.queries],

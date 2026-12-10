@@ -1,15 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { KosItem, KosReview } from "@kost-finder/shared";
+import type {
+  KosItem,
+  KosProviderId,
+  KosProviderRuntime,
+  KosReview,
+} from "@kost-finder/shared";
 import { fetchKosReviews } from "./api";
 import { DEMO_REVIEWS } from "./demo";
 
 export function useKosReviews(options: {
   isDemo: boolean;
+  provider?: KosProviderId;
+  runtime?: KosProviderRuntime;
   onError: (message: string) => void;
 }) {
-  const { isDemo, onError } = options;
+  const { isDemo, provider, runtime, onError } = options;
   const [reviewCache, setReviewCache] = useState<
     Record<string, KosReview[] | null>
   >({});
@@ -30,7 +37,10 @@ export function useKosReviews(options: {
   }, []);
 
   const loadReviews = useCallback(
-    async (item: KosItem) => {
+    async (
+      item: KosItem,
+      override?: { provider?: KosProviderId; runtime?: KosProviderRuntime },
+    ) => {
       activeRequestRef.current?.abort();
 
       if (isDemo) {
@@ -44,7 +54,16 @@ export function useKosReviews(options: {
       setLoadingReviews(true);
 
       try {
-        const reviews = await fetchKosReviews(item.url, 10, controller.signal);
+        const reviews = await fetchKosReviews(
+          {
+            url: item.url,
+            placeId: item.placeId,
+            provider: override?.provider ?? provider,
+            runtime: override?.runtime ?? runtime,
+          },
+          10,
+          controller.signal,
+        );
         if (controller.signal.aborted) return;
         setReviewCache((current) => ({ ...current, [item.id]: reviews }));
       } catch (err) {
@@ -57,7 +76,7 @@ export function useKosReviews(options: {
         }
       }
     },
-    [isDemo, onError],
+    [isDemo, onError, provider, runtime],
   );
 
   return { reviewCache, loadingReviews, loadReviews, resetReviews };

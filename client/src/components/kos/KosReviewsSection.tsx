@@ -1,19 +1,41 @@
 "use client";
 
-import type { KosReview } from "@kost-finder/shared";
+import { KOS_PROVIDER, type KosProviderId, type KosReview } from "@kost-finder/shared";
 import { clampStarCount } from "@/lib/kos/format";
+
+/** Returns true when Google Maps API reports reviews exist but omits review text (e.g. Maps Demo Key). */
+export function isGmapsReviewOmitted(
+  provider: KosProviderId | undefined,
+  reviewCount: number | null,
+  reviews: readonly KosReview[] | null,
+): boolean {
+  return (
+    provider === KOS_PROVIDER.GMAPS_API &&
+    typeof reviewCount === "number" &&
+    reviewCount > 0 &&
+    Array.isArray(reviews) &&
+    reviews.length === 0
+  );
+}
 
 export default function KosReviewsSection({
   reviewCount,
   reviews,
   loadingReviews,
   onLoadReviews,
+  provider,
+  canFallbackToScraper = false,
+  onLoadReviewsViaScraper,
 }: {
   reviewCount: number | null;
   reviews: KosReview[] | null;
   loadingReviews: boolean;
   onLoadReviews: () => void;
+  provider?: KosProviderId;
+  canFallbackToScraper?: boolean;
+  onLoadReviewsViaScraper?: () => void;
 }) {
+  const omittedByGmapsApi = isGmapsReviewOmitted(provider, reviewCount, reviews);
   return (
     <section>
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -46,9 +68,22 @@ export default function KosReviewsSection({
       )}
 
       {!loadingReviews && reviews && reviews.length === 0 && (
-        <p className="rounded-xl bg-black/5 p-4 text-xs text-[var(--color-custom-dark-blue)]/70">
-          Belum ada ulasan teks untuk kosan ini.
-        </p>
+        <div className="space-y-2.5 rounded-xl bg-black/5 p-4 text-xs leading-relaxed text-[var(--color-custom-dark-blue)]/75">
+          <p>
+            {omittedByGmapsApi
+              ? "Google Maps API tidak mengembalikan teks ulasan (Maps Demo Key tidak menyertakan ulasan teks, atau ulasan hanya berupa rating bintang)."
+              : "Belum ada ulasan teks untuk kosan ini."}
+          </p>
+          {omittedByGmapsApi && canFallbackToScraper && onLoadReviewsViaScraper && (
+            <button
+              type="button"
+              onClick={onLoadReviewsViaScraper}
+              className="inline-flex items-center rounded-lg border border-[var(--color-custom-blue)]/40 bg-white px-3 py-1.5 text-[11px] font-bold text-[var(--color-custom-dark-blue)] transition hover:bg-[var(--color-custom-blue)]/10"
+            >
+              Ambil ulasan via Scraper
+            </button>
+          )}
+        </div>
       )}
 
       {!loadingReviews && reviews && reviews.length > 0 && (

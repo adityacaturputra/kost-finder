@@ -16,8 +16,14 @@ import {
   parseCreateJobBody,
   parseDetailBody,
   parseExportBody,
+  parseGeocodeBody,
   parseOriginFromMapsUrl,
 } from "../lib/kos-validators.js";
+import {
+  ProviderUnavailableError,
+  createDefaultProviderFactory,
+  type KosProviderFactory,
+} from "../lib/providers/index.js";
 import {
   createDefaultScraperService,
   type KosScraperService,
@@ -28,6 +34,7 @@ export { createDefaultScraperService, type KosScraperService };
 
 export interface CreateKosRouterOptions {
   jobManager: JobManager;
+  providerFactory?: KosProviderFactory;
   scraper?: KosScraperService;
   heartbeatIntervalMs?: number;
 }
@@ -35,7 +42,11 @@ export interface CreateKosRouterOptions {
 export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter {
   const router: ExpressRouter = Router();
   const { jobManager } = options;
-  const scraper = options.scraper ?? createDefaultScraperService();
+  const providerFactory =
+    options.providerFactory ??
+    createDefaultProviderFactory(
+      options.scraper ? { scraper: options.scraper, env: {} } : {},
+    );
   const heartbeatIntervalMs =
     options.heartbeatIntervalMs ?? SSE_CONFIG.DEFAULT_HEARTBEAT_MS;
 
@@ -47,10 +58,14 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
         sendJsonError(res, 400, parsed.error);
         return;
       }
-      const job = jobManager.createJob(parsed.data);
+      const providerId = providerFactory.resolveProviderId(parsed.data.provider);
+      const job = jobManager.createJob({ ...parsed.data, provider: providerId });
       res.status(201).json({ success: true, id: job.id, job });
     } catch (error) {
-      if (error instanceof JobCapacityError) {
+      if (
+        error instanceof JobCapacityError ||
+        error instanceof ProviderUnavailableError
+      ) {
         sendJsonError(res, error.statusCode, error.message);
         return;
       }
@@ -63,6 +78,7 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
     const jobs = jobManager.listJobs().map((job) => ({
       id: job.id,
       status: job.status,
+      provider: job.provider,
       createdAt: job.createdAt,
       origin: job.origin,
       maxDistance: job.maxDistance,
@@ -85,6 +101,7 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
       job: {
         id: job.id,
         status: job.status,
+        provider: job.provider,
         createdAt: job.createdAt,
         finishedAt: job.finishedAt ?? null,
         origin: job.origin,
@@ -121,20 +138,20 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
   /** Resolve reference origin coordinates from a Google Maps URL or place name. */
   router.post(KOS_ROUTER_PATHS.GEOCODE, async (req: Request, res: Response) => {
     try {
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      const query = String(body.query ?? "").trim();
-      if (!query) {
-        sendJsonError(res, 400, HTTP_ERROR_MESSAGES.QUERY_REQUIRED);
+      const parsed = parseGeocodeBody(req.body);
+      if (!parsed.ok) {
+        sendJsonError(res, 400, parsed.error);
         return;
       }
 
-      const directOrigin = parseOriginFromMapsUrl(query);
+      const directOrigin = parseOriginFromMapsUrl(parsed.data.query);
       if (directOrigin) {
         res.json({ success: true, origin: directOrigin });
         return;
       }
 
-      const found = await scraper.geocode(query);
+      const provider = providerFactory.getProvider(parsed.data.provider);
+      const found = await provider.geocode(parsed.data.query);
       if (!found) {
         sendJsonError(res, 404, HTTP_ERROR_MESSAGES.PLACE_NOT_FOUND);
         return;
@@ -142,6 +159,7 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
 
       res.json({
         success: true,
+        provider: provider.id,
         origin: {
           label: found.label,
           lat: found.lat,
@@ -150,6 +168,10 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
         },
       });
     } catch (error) {
+      if (error instanceof ProviderUnavailableError) {
+        sendJsonError(res, error.statusCode, error.message);
+        return;
+      }
       sendJsonError(res, 500, toErrorMessage(error));
     }
   });
@@ -162,12 +184,18 @@ export function createKosRouter(options: CreateKosRouterOptions): ExpressRouter 
         sendJsonError(res, 400, parsed.error);
         return;
       }
-      const { details, reviews } = await scraper.detail(
-        parsed.data.url,
-        parsed.data.limit,
-      );
-      res.json({ success: true, details, reviews });
+      const provider = providerFactory.getProvider(parsed.data.provider);
+      const { details, reviews } = await provider.fetchDetail({
+        url: parsed.data.url,
+        placeId: parsed.data.placeId,
+        limit: parsed.data.limit,
+      });
+      res.json({ success: true, provider: provider.id, details, reviews });
     } catch (error) {
+      if (error instanceof ProviderUnavailableError) {
+        sendJsonError(res, error.statusCode, error.message);
+        return;
+      }
       sendJsonError(res, 500, toErrorMessage(error));
     }
   });

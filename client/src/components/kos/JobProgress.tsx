@@ -7,6 +7,7 @@ import {
   type KosJob,
   type KosJobStatus,
 } from "@kost-finder/shared";
+import { PROVIDER_SHORT_LABELS } from "@/lib/kos/constants";
 import { computeJobProgressPercent } from "@/lib/kos/format";
 import { computeKosStats } from "@/lib/kos/use-kos-filters";
 import { STREAM_STATE, type StreamConnectionState } from "@/lib/kos/use-kos-job";
@@ -59,6 +60,12 @@ export default function JobProgress({
               {progress.message}
             </span>
           </p>
+
+          {job.provider && (
+            <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--color-custom-blue)]/10 px-2 py-0.5 text-[10px] font-bold text-[var(--color-custom-dark-blue)]">
+              {PROVIDER_SHORT_LABELS[job.provider]}
+            </span>
+          )}
 
           {isActive && streamState === STREAM_STATE.CONNECTED && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#25d366]/15 px-2 py-0.5 text-[10px] font-bold text-[#127a3b]">

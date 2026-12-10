@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { KosItem, KosReview } from "@kost-finder/shared";
+import type { KosItem, KosProviderId, KosReview } from "@kost-finder/shared";
 import { formatDistance } from "@/lib/kos/format";
 import KosReviewsSection from "./KosReviewsSection";
 import Stars, { STAR_SIZE } from "./Stars";
@@ -25,12 +25,18 @@ export default function KosDetailPanel({
   reviews,
   loadingReviews,
   onLoadReviews,
+  provider,
+  canFallbackToScraper = false,
+  onLoadReviewsViaScraper,
   onClose,
 }: {
   item: KosItem;
   reviews: KosReview[] | null;
   loadingReviews: boolean;
   onLoadReviews: () => void;
+  provider?: KosProviderId;
+  canFallbackToScraper?: boolean;
+  onLoadReviewsViaScraper?: () => void;
   onClose?: () => void;
 }) {
   const wa = item.whatsappLink;
@@ -148,6 +154,9 @@ export default function KosDetailPanel({
           reviews={reviews}
           loadingReviews={loadingReviews}
           onLoadReviews={onLoadReviews}
+          provider={provider}
+          canFallbackToScraper={canFallbackToScraper}
+          onLoadReviewsViaScraper={onLoadReviewsViaScraper}
         />
       </div>
     </div>

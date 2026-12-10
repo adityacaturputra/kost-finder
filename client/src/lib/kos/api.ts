@@ -1,14 +1,19 @@
 import {
   KOS_API_PATHS,
   KOS_JOB_STATUS,
+  KOS_PROVIDER_RUNTIME,
+  NEXT_KOS_API_PATHS,
   type ExportFormat,
   type KosItem,
   type KosJob,
   type KosOrigin,
+  type KosProviderId,
+  type KosProviderRuntime,
   type KosReview,
 } from "@kost-finder/shared";
 import { buildBackendApiUrl } from "@/lib/backend-url";
 import { SERVER_WAKE_MESSAGES } from "./constants";
+import { downloadLocalKosExport } from "./export-local";
 import { isWakeableHttpStatus } from "./server-status";
 
 /** Error thrown when the backend server is cold-starting or unreachable. */
@@ -20,19 +25,20 @@ export class ServerWakingError extends Error {
 }
 
 async function postJson<T>(
-  path: string,
+  url: string,
   body: unknown,
   fallbackError: string,
   signal?: AbortSignal,
+  treatUnreachableAsWaking = true,
 ): Promise<T> {
   try {
-    const response = await fetch(buildBackendApiUrl(path), {
+    const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       signal,
     });
-    if (isWakeableHttpStatus(response.status)) {
+    if (treatUnreachableAsWaking && isWakeableHttpStatus(response.status)) {
       throw new ServerWakingError(SERVER_WAKE_MESSAGES.COLD_START);
     }
     const data = await response.json().catch(() => null);
@@ -41,7 +47,7 @@ async function postJson<T>(
     }
     return data as T;
   } catch (err) {
-    if (err instanceof TypeError) {
+    if (treatUnreachableAsWaking && err instanceof TypeError) {
       throw new ServerWakingError(SERVER_WAKE_MESSAGES.UNREACHABLE);
     }
     throw err;
@@ -50,13 +56,25 @@ async function postJson<T>(
 
 export async function geocodeOrigin(
   query: string,
+  options?: { provider?: KosProviderId; runtime?: KosProviderRuntime },
   signal?: AbortSignal,
 ): Promise<KosOrigin> {
+  const isNextRuntime = options?.runtime === KOS_PROVIDER_RUNTIME.NEXTJS;
+  const endpoint = isNextRuntime
+    ? NEXT_KOS_API_PATHS.GEOCODE
+    : buildBackendApiUrl(KOS_API_PATHS.GEOCODE);
+  const body = isNextRuntime
+    ? { query }
+    : options?.provider
+      ? { query, provider: options.provider }
+      : { query };
+
   const data = await postJson<{ origin: KosOrigin }>(
-    KOS_API_PATHS.GEOCODE,
-    { query },
+    endpoint,
+    body,
     "Lokasi tidak ditemukan",
     signal,
+    !isNextRuntime,
   );
   return data.origin;
 }
@@ -65,9 +83,10 @@ export async function createKosJob(input: {
   origin: KosOrigin;
   maxDistance: number;
   queries: readonly string[];
+  provider?: KosProviderId;
 }): Promise<KosJob> {
   const data = await postJson<{ id: string; job?: KosJob }>(
-    KOS_API_PATHS.JOBS,
+    buildBackendApiUrl(KOS_API_PATHS.JOBS),
     input,
     "Gagal membuat job",
   );
@@ -76,6 +95,7 @@ export async function createKosJob(input: {
       id: data.id,
       createdAt: Date.now(),
       status: KOS_JOB_STATUS.QUEUED,
+      provider: input.provider,
       origin: input.origin,
       maxDistance: input.maxDistance,
       queries: [...input.queries],
@@ -115,15 +135,31 @@ export async function cancelKosJob(jobId: string): Promise<void> {
 }
 
 export async function fetchKosReviews(
-  url: string,
+  target: {
+    url: string;
+    placeId?: string | null;
+    provider?: KosProviderId;
+    runtime?: KosProviderRuntime;
+  },
   limit = 10,
   signal?: AbortSignal,
 ): Promise<KosReview[]> {
+  const isNextRuntime = target.runtime === KOS_PROVIDER_RUNTIME.NEXTJS;
+  const endpoint = isNextRuntime
+    ? NEXT_KOS_API_PATHS.DETAIL
+    : buildBackendApiUrl(KOS_API_PATHS.DETAIL);
+
   const data = await postJson<{ reviews?: { reviews?: KosReview[] } }>(
-    KOS_API_PATHS.DETAIL,
-    { url, limit },
+    endpoint,
+    {
+      url: target.url,
+      placeId: target.placeId ?? undefined,
+      provider: target.provider,
+      limit,
+    },
     "Gagal memuat ulasan",
     signal,
+    !isNextRuntime,
   );
   return data.reviews?.reviews ?? [];
 }
@@ -133,23 +169,35 @@ export async function downloadKosExport(input: {
   origin: KosOrigin;
   maxDistance: number;
   format: ExportFormat;
+  preferLocal?: boolean;
 }): Promise<void> {
-  const response = await fetch(buildBackendApiUrl(KOS_API_PATHS.EXPORT), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  if (!response.ok) {
-    throw new Error("Gagal export data");
+  if (input.preferLocal) {
+    downloadLocalKosExport(input);
+    return;
   }
-  const blob = await response.blob();
-  const objectUrl = URL.createObjectURL(blob);
-  const disposition = response.headers.get("Content-Disposition") ?? "";
-  const filename =
-    disposition.match(/filename="(.+)"/)?.[1] ?? `kos-list.${input.format}`;
-  const link = document.createElement("a");
-  link.href = objectUrl;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(objectUrl);
+
+  try {
+    const response = await fetch(buildBackendApiUrl(KOS_API_PATHS.EXPORT), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) {
+      downloadLocalKosExport(input);
+      return;
+    }
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const filename =
+      disposition.match(/filename="(.+)"/)?.[1] ?? `kos-list.${input.format}`;
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(objectUrl);
+  } catch {
+    // Fallback to browser-side export when the Express server is offline.
+    downloadLocalKosExport(input);
+  }
 }

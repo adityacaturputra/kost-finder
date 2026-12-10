@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import type { KosItem, KosReview } from "@kost-finder/shared";
+import type { KosItem, KosProviderId, KosReview } from "@kost-finder/shared";
 import KosCard from "./KosCard";
 import KosDetailPanel from "./KosDetailPanel";
 
@@ -14,6 +14,9 @@ export default function KosResultsLayout({
   reviewCache,
   loadingReviews,
   onLoadReviews,
+  provider,
+  canFallbackToScraper = false,
+  onLoadReviewsViaScraper,
 }: {
   visibleItems: readonly KosItem[];
   selected: KosItem | null;
@@ -23,6 +26,9 @@ export default function KosResultsLayout({
   reviewCache: Record<string, KosReview[] | null>;
   loadingReviews: boolean;
   onLoadReviews: (item: KosItem) => void;
+  provider?: KosProviderId;
+  canFallbackToScraper?: boolean;
+  onLoadReviewsViaScraper?: (item: KosItem) => void;
 }) {
   const detailCardRef = useRef<HTMLDivElement | null>(null);
 
@@ -87,9 +93,16 @@ export default function KosResultsLayout({
             {selected ? (
               <KosDetailPanel
                 item={selected}
-                reviews={reviewCache[selected.id] ?? null}
+                reviews={reviewCache[selected.id] ?? selected.reviews ?? null}
                 loadingReviews={loadingReviews}
                 onLoadReviews={() => onLoadReviews(selected)}
+                provider={provider}
+                canFallbackToScraper={canFallbackToScraper}
+                onLoadReviewsViaScraper={
+                  onLoadReviewsViaScraper
+                    ? () => onLoadReviewsViaScraper(selected)
+                    : undefined
+                }
               />
             ) : (
               <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-2 p-8 text-center">
@@ -117,9 +130,16 @@ export default function KosResultsLayout({
           <div className="absolute inset-x-0 bottom-0 top-16 flex flex-col overflow-hidden rounded-t-3xl bg-[var(--color-custom-bg)] shadow-2xl">
             <KosDetailPanel
               item={selected}
-              reviews={reviewCache[selected.id] ?? null}
+              reviews={reviewCache[selected.id] ?? selected.reviews ?? null}
               loadingReviews={loadingReviews}
               onLoadReviews={() => onLoadReviews(selected)}
+              provider={provider}
+              canFallbackToScraper={canFallbackToScraper}
+              onLoadReviewsViaScraper={
+                onLoadReviewsViaScraper
+                  ? () => onLoadReviewsViaScraper(selected)
+                  : undefined
+              }
               onClose={() => onSelectId(null)}
             />
           </div>

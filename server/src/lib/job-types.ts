@@ -5,6 +5,7 @@ import type {
   KosJobStatus,
   KosOrigin,
   KosProgress,
+  KosProviderId,
   KosSseEvent,
   KosSseItemMode,
 } from "@kost-finder/shared";
@@ -33,6 +34,7 @@ export interface CreateJobInput {
   origin: KosOrigin;
   maxDistance: number;
   queries: readonly string[];
+  provider?: KosProviderId;
 }
 
 export interface SubscribeResult {

@@ -9,7 +9,19 @@ describe("server status helpers", () => {
     expect(
       parseHealthPayload(
         200,
-        { status: "ok", service: "kost-finder-server", activeJobs: 1, queuedJobs: 2 },
+        {
+          status: "ok",
+          service: "kost-finder-server",
+          activeJobs: 1,
+          queuedJobs: 2,
+          providers: {
+            defaultProvider: "gmaps_api",
+            providers: {
+              gmaps_api: { id: "gmaps_api", available: true },
+              scraper: { id: "scraper", available: true },
+            },
+          },
+        },
         42,
       ),
     ).toEqual({
@@ -18,6 +30,13 @@ describe("server status helpers", () => {
       activeJobs: 1,
       queuedJobs: 2,
       latencyMs: 42,
+      providers: {
+        defaultProvider: "gmaps_api",
+        providers: {
+          gmaps_api: { id: "gmaps_api", available: true },
+          scraper: { id: "scraper", available: true },
+        },
+      },
     });
   });
 

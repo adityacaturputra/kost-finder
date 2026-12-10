@@ -4,11 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   KOS_API_PATHS,
   KOS_JOB_STATUS,
+  KOS_PROVIDER_RUNTIME,
   KOS_SSE_EVENT,
   applyKosSseEvent,
   isTerminalJobStatus,
   type KosJob,
   type KosOrigin,
+  type KosProviderId,
+  type KosProviderRuntime,
   type KosSseCancelledPayload,
   type KosSseDonePayload,
   type KosSseErrorPayload,
@@ -26,6 +29,7 @@ import {
   fetchKosJob,
 } from "./api";
 import { MAX_SSE_RETRIES, SERVER_WAKE_MESSAGES } from "./constants";
+import { streamNextKosSearch } from "./sse-stream";
 
 /** Client-side SSE connection state. */
 export const STREAM_STATE = {
@@ -83,6 +87,13 @@ export function useKosJob(options: {
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
+  const nextStreamAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      nextStreamAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!streamJobId) return;
@@ -254,8 +265,16 @@ export function useKosJob(options: {
   }, [streamJobId, markWaking]);
 
   const startSearch = useCallback(
-    async (origin: KosOrigin | null, radius: number, queries: readonly string[]) => {
+    async (
+      origin: KosOrigin | null,
+      radius: number,
+      queries: readonly string[],
+      provider?: KosProviderId,
+      runtime?: KosProviderRuntime,
+    ) => {
       if (!origin) return;
+      nextStreamAbortRef.current?.abort();
+      nextStreamAbortRef.current = null;
       setError(null);
       setRunning(true);
       setCancelling(false);
@@ -264,11 +283,50 @@ export function useKosJob(options: {
       setStreamState(STREAM_STATE.CONNECTING);
       setJob(null);
 
+      // Strategy 1: Next.js Route Handler SSE stream (Google Maps API, zero Chromium needed).
+      if (runtime === KOS_PROVIDER_RUNTIME.NEXTJS) {
+        const controller = new AbortController();
+        nextStreamAbortRef.current = controller;
+
+        try {
+          await streamNextKosSearch(
+            { origin, maxDistance: radius, queries },
+            {
+              onOpen: () => setStreamState(STREAM_STATE.CONNECTED),
+              onEvent: (event) => {
+                setJob((current) => applyKosSseEvent(current, event));
+                if (event.event === KOS_SSE_EVENT.JOB_ERROR) {
+                  setError(event.data.error);
+                }
+              },
+            },
+            controller.signal,
+          );
+        } catch (err) {
+          if (!controller.signal.aborted) {
+            const message =
+              err instanceof Error ? err.message : "Gagal mencari via Google Maps API";
+            setError(message);
+            setJob((current) => applyDisconnectError(current, message));
+          }
+        } finally {
+          if (nextStreamAbortRef.current === controller) {
+            nextStreamAbortRef.current = null;
+            setStreamState(STREAM_STATE.CLOSED);
+            setRunning(false);
+            setCancelling(false);
+          }
+        }
+        return;
+      }
+
+      // Strategy 2: Express backend Job Queue + EventSource SSE (Puppeteer scraper / server API).
       try {
         const created = await createKosJob({
           origin,
           maxDistance: radius,
           queries,
+          provider,
         });
         markOnline();
         setJob(created);
@@ -284,6 +342,33 @@ export function useKosJob(options: {
   );
 
   const cancelSearch = useCallback(async () => {
+    if (nextStreamAbortRef.current) {
+      setCancelling(true);
+      nextStreamAbortRef.current.abort();
+      nextStreamAbortRef.current = null;
+      const finishedAt = Date.now();
+      setJob((current) =>
+        current
+          ? applyKosSseEvent(current, {
+              event: KOS_SSE_EVENT.CANCELLED,
+              data: {
+                status: KOS_JOB_STATUS.CANCELLED,
+                progress: {
+                  ...current.progress,
+                  phase: KOS_JOB_STATUS.CANCELLED,
+                  message: "Pencarian dibatalkan",
+                },
+                finishedAt,
+              },
+            })
+          : current,
+      );
+      setStreamState(STREAM_STATE.CLOSED);
+      setRunning(false);
+      setCancelling(false);
+      return;
+    }
+
     if (!job || isTerminalJobStatus(job.status)) return;
     setCancelling(true);
     try {

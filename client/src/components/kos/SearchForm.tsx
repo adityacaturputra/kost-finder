@@ -1,8 +1,13 @@
 "use client";
 
-import type { KosOrigin } from "@kost-finder/shared";
+import type {
+  KosOrigin,
+  KosProviderId,
+  KosProvidersInfo,
+} from "@kost-finder/shared";
 import { ORIGIN_PRESETS, RADIUS_LIMITS } from "@/lib/kos/constants";
 import { formatDistance } from "@/lib/kos/format";
+import ProviderToggle from "./ProviderToggle";
 import QueryPicker from "./QueryPicker";
 
 export default function SearchForm({
@@ -16,6 +21,9 @@ export default function SearchForm({
   presetQueries,
   selectedQueries,
   toggleQuery,
+  provider,
+  onProviderChange,
+  providersInfo,
   onSubmit,
   running,
   error,
@@ -30,6 +38,9 @@ export default function SearchForm({
   presetQueries: readonly string[];
   selectedQueries: readonly string[];
   toggleQuery: (query: string) => void;
+  provider: KosProviderId;
+  onProviderChange: (provider: KosProviderId) => void;
+  providersInfo?: KosProvidersInfo;
   onSubmit: () => void;
   running: boolean;
   error: string | null;
@@ -113,7 +124,14 @@ export default function SearchForm({
           </div>
         </div>
 
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-4">
+          <ProviderToggle
+            value={provider}
+            onChange={onProviderChange}
+            providersInfo={providersInfo}
+            disabled={running}
+          />
+
           <QueryPicker
             presetQueries={presetQueries}
             selectedQueries={selectedQueries}
@@ -124,7 +142,7 @@ export default function SearchForm({
             type="button"
             onClick={onSubmit}
             disabled={running || !origin || selectedQueries.length === 0}
-            className="mt-4 w-full rounded-xl bg-[var(--color-custom-blue)] px-4 py-3 text-sm font-bold text-white transition hover:bg-[var(--color-custom-dark-blue)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-full rounded-xl bg-[var(--color-custom-blue)] px-4 py-3 text-sm font-bold text-white transition hover:bg-[var(--color-custom-dark-blue)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {running ? "Sedang mencari kosan…" : "Cari Kosan"}
           </button>

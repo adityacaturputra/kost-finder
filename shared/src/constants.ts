@@ -48,3 +48,11 @@ export const KOS_API_PATHS = {
   job: (id: string) => `/api/kos/jobs/${encodeURIComponent(id)}`,
   jobStream: (id: string) => `/api/kos/jobs/${encodeURIComponent(id)}/stream`,
 } as const;
+
+/** Single Source of Truth for Next.js local API Route Handlers (Google Maps API mode). */
+export const NEXT_KOS_API_PATHS = {
+  PROVIDERS: "/api/kos/providers",
+  GEOCODE: "/api/kos/geocode",
+  SEARCH: "/api/kos/search",
+  DETAIL: "/api/kos/detail",
+} as const;

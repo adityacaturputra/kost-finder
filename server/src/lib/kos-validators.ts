@@ -1,9 +1,11 @@
 import {
   DEFAULT_QUERIES,
   EXPORT_FORMAT,
+  isKosProviderId,
   type ExportFormat,
   type KosItem,
   type KosOrigin,
+  type KosProviderId,
 } from "@kost-finder/shared";
 import { coordsFromUrl, renderMarkdown } from "./core.js";
 import { HTTP_ERROR_MESSAGES } from "./http.js";
@@ -17,6 +19,18 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
 
+function parseOptionalProvider(
+  raw: unknown,
+): ValidationResult<KosProviderId | undefined> {
+  if (raw === undefined || raw === null || raw === "") {
+    return { ok: true, data: undefined };
+  }
+  if (!isKosProviderId(raw)) {
+    return { ok: false, error: HTTP_ERROR_MESSAGES.INVALID_PROVIDER };
+  }
+  return { ok: true, data: raw };
+}
+
 export function parseCreateJobBody(body: unknown): ValidationResult<CreateJobInput> {
   const record = asRecord(body);
   const rawOrigin = asRecord(record.origin);
@@ -26,6 +40,9 @@ export function parseCreateJobBody(body: unknown): ValidationResult<CreateJobInp
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
     return { ok: false, error: HTTP_ERROR_MESSAGES.INVALID_ORIGIN };
   }
+
+  const parsedProvider = parseOptionalProvider(record.provider);
+  if (!parsedProvider.ok) return parsedProvider;
 
   const rawMaxDistance = Number(record.maxDistance ?? 5000);
   const maxDistance = Number.isFinite(rawMaxDistance)
@@ -46,8 +63,24 @@ export function parseCreateJobBody(body: unknown): ValidationResult<CreateJobInp
       },
       maxDistance,
       queries: queries.length > 0 ? queries.slice(0, 15) : DEFAULT_QUERIES,
+      provider: parsedProvider.data,
     },
   };
+}
+
+export function parseGeocodeBody(
+  body: unknown,
+): ValidationResult<{ query: string; provider?: KosProviderId }> {
+  const record = asRecord(body);
+  const query = String(record.query ?? "").trim();
+  if (!query) {
+    return { ok: false, error: HTTP_ERROR_MESSAGES.QUERY_REQUIRED };
+  }
+
+  const parsedProvider = parseOptionalProvider(record.provider);
+  if (!parsedProvider.ok) return parsedProvider;
+
+  return { ok: true, data: { query, provider: parsedProvider.data } };
 }
 
 /** Extract an origin directly from a Google Maps URL without launching Puppeteer. */
@@ -67,19 +100,38 @@ export function parseOriginFromMapsUrl(query: string): KosOrigin | null {
 
 export function parseDetailBody(
   body: unknown,
-): ValidationResult<{ url: string; limit: number }> {
+): ValidationResult<{
+  url?: string;
+  placeId?: string;
+  limit: number;
+  provider?: KosProviderId;
+}> {
   const record = asRecord(body);
   const url = String(record.url ?? "").trim();
-  if (!/^https?:\/\//i.test(url)) {
+  const placeId = String(record.placeId ?? "").trim();
+  const hasValidUrl = /^https?:\/\//i.test(url);
+
+  if (!hasValidUrl && !placeId) {
     return { ok: false, error: HTTP_ERROR_MESSAGES.INVALID_URL };
   }
+
+  const parsedProvider = parseOptionalProvider(record.provider);
+  if (!parsedProvider.ok) return parsedProvider;
 
   const rawLimit = Number(record.limit ?? 8);
   const limit = Number.isFinite(rawLimit)
     ? Math.min(Math.max(Math.floor(rawLimit), 1), 20)
     : 8;
 
-  return { ok: true, data: { url, limit } };
+  return {
+    ok: true,
+    data: {
+      url: hasValidUrl ? url : undefined,
+      placeId: placeId || undefined,
+      limit,
+      provider: parsedProvider.data,
+    },
+  };
 }
 
 export interface ExportPayloadInput {

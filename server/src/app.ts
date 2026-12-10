@@ -16,13 +16,17 @@ import {
 } from "./lib/cors.js";
 import { loadServerEnvironment } from "./lib/env.js";
 import { JobManager } from "./lib/jobs.js";
-import { runKosJob } from "./lib/runner.js";
+import {
+  createDefaultProviderFactory,
+  type KosProviderFactory,
+} from "./lib/providers/index.js";
 import { createKosRouter, type KosScraperService } from "./routes/kos.js";
 
 export { isOriginAllowed, loadServerEnvironment, parseFrontendOrigins };
 
 export interface CreateAppOptions {
   jobManager?: JobManager;
+  providerFactory?: KosProviderFactory;
   scraper?: KosScraperService;
   heartbeatIntervalMs?: number;
   allowedOrigins?: string[];
@@ -33,7 +37,14 @@ export function createApp(options: CreateAppOptions = {}): Express {
   loadServerEnvironment();
 
   const app: Express = express();
-  const jobManager = options.jobManager ?? new JobManager({ runner: runKosJob });
+  const providerFactory =
+    options.providerFactory ??
+    createDefaultProviderFactory(
+      options.scraper ? { scraper: options.scraper, env: {} } : {},
+    );
+  const jobManager =
+    options.jobManager ??
+    new JobManager({ runner: providerFactory.createJobRunner() });
   const allowedOrigins = (options.allowedOrigins ?? parseFrontendOrigins()).map(
     normalizeOrigin,
   );
@@ -62,6 +73,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       status: "ok",
       service: "kost-finder-server",
       timestamp: new Date().toISOString(),
+      providers: providerFactory.getAvailability(),
       ...jobManager.getStats(),
     });
   };
@@ -74,7 +86,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
     "/api/kos",
     createKosRouter({
       jobManager,
-      scraper: options.scraper,
+      providerFactory,
       heartbeatIntervalMs: options.heartbeatIntervalMs,
     }),
   );
@@ -106,6 +118,10 @@ export function startServer(app: Express = createApp()) {
   const port = Number(process.env.PORT || 3001);
   const host = process.env.HOST || "0.0.0.0";
   const origins = parseFrontendOrigins().join(", ");
+  const availability = createDefaultProviderFactory().getAvailability();
+  const providersLabel = availability.providers.gmaps_api.available
+    ? `gmaps_api + scraper (default: ${availability.defaultProvider})`
+    : `scraper only (set GMAPS_API_KEY to enable API)`;
 
   const server = app.listen(port, host, () => {
     console.log(`
@@ -114,6 +130,7 @@ export function startServer(app: Express = createApp()) {
 ╠════════════════════════════════════════════════════════════╣
 ║  Listen:      ${`${host}:${port}`.padEnd(45)}║
 ║  Frontend:    ${origins.slice(0, 45).padEnd(45)}║
+║  Providers:   ${providersLabel.slice(0, 45).padEnd(45)}║
 ║  Environment: ${(process.env.NODE_ENV || "development").padEnd(45)}║
 ╚════════════════════════════════════════════════════════════╝
 `);
